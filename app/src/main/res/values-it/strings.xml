@@ -1,0 +1,96 @@
+<resources>
+    <string name="app_name">KinetiMesh</string>
+
+    <string name="splash_init">Inizializzazione motore 3D...</string>
+    <string name="splash_loading_ndk">Caricamento librerie NDK C++...</string>
+    <string name="splash_vulkan">Inizializzazione Vulkan GPU e ARCore...</string>
+    <string name="splash_multithread">Inizializzazione motore multi-thread...</string>
+    <string name="splash_ready">Pronto</string>
+
+    <string name="tut_skip">Salta</string>
+    <string name="tut_next">Avanti</string>
+    <string name="tut_start">Inizia</string>
+    <string name="tut_step_label">Passo %1$d di %2$d</string>
+
+    <string name="tut_1_title">Benvenuto in KinetiMesh</string>
+    <string name="tut_1_desc">Scannerizza oggetti reali 100% offline sul tuo dispositivo e genera modelli STL watertight pronti per la stampa 3D.</string>
+
+    <string name="tut_2_title">Due Modalità di Scansione</string>
+    <string name="tut_2_desc">Usa Piatto Girevole con il tappetino A4 stampabile per la massima precisione sui piccoli oggetti, oppure Libera AR per girare attorno a oggetti grandi.</string>
+
+    <string name="tut_3_title">Consigli per la Qualità</string>
+    <string name="tut_3_desc">Posiziona l\'oggetto su una superficie ben illuminata con luce diffusa. Evita superfici lucide o trasparenti e muoviti piano con indicatore verde.</string>
+
+    <string name="tut_4_title">Esporta e Stampa in 3D</string>
+    <string name="tut_4_desc">Controlla il modello 3D in millimetri, verifica lo stato watertight e condividi il file STL direttamente verso il tuo slicer.</string>
+
+    <string name="home_subtitle_vulkan">NDK C++ • Vulkan GPU Offline</string>
+    <string name="home_subtitle_cpu">NDK C++ • Multi-Thread Offline</string>
+    <string name="home_mat_a4">Tappetino A4</string>
+    <string name="home_modes_header">MODALITÀ DI SCANSIONE</string>
+    <string name="home_mode_turntable">Piatto Girevole</string>
+    <string name="home_mode_turntable_sub_phone">Device fisso, alta precisione</string>
+    <string name="home_mode_turntable_sub_tablet">Tablet fisso su supporto, alta precisione con tappetino A4</string>
+    <string name="home_mode_ar">Libera AR</string>
+    <string name="home_mode_ar_sub_phone">Gira attorno all\'oggetto</string>
+    <string name="home_mode_ar_sub_tablet">Gira attorno all\'oggetto con guida ARCore 360°</string>
+    <string name="home_saved_header">MODELLI 3D SALVATI (%1$d)</string>
+    <string name="home_empty_title">Nessuna scansione presente</string>
+    <string name="home_empty_desc">Scegli Piatto Girevole o Libera AR per creare un file STL pronto per la stampa 3D, 100% offline.</string>
+    <string name="home_scan_dims">%1$.1f × %2$.1f × %3$.1f mm • %4$d tris</string>
+    <string name="home_watertight_ok">Watertight • Pronto per stampa</string>
+    <string name="home_watertight_open">Mesh aperta</string>
+    <string name="home_no_stl">%1$d frame acquisiti (STL non generato)</string>
+    <string name="home_delete">Elimina</string>
+    <string name="home_tutorial_cd">Tutorial</string>
+
+    <string name="back">Indietro</string>
+    <string name="quality_label">Qualità:</string>
+    <string name="quality_fast">Veloce</string>
+    <string name="quality_high">Alta</string>
+    <string name="quality_ultra">Ultra</string>
+    <string name="auto_label">Auto</string>
+    <string name="capture_cd">Scatta</string>
+    <string name="generate_3d">Genera 3D (%1$d)</string>
+
+    <string name="ar_not_supported">ARCore non disponibile o non autorizzato su questo dispositivo.</string>
+    <string name="ar_go_back">Torna indietro</string>
+    <string name="ar_sharp_ok">Nitidezza OK (%1$d)</string>
+    <string name="ar_sharp_blur">Muovi più piano (%1$d)</string>
+    <string name="ar_radius_cm">Raggio oggetto: %1$d cm</string>
+    <string name="ar_lock_center">Blocca Oggetto al Centro</string>
+    <string name="ar_status_init">Muovi lentamente il dispositivo per inizializzare ARCore...</string>
+    <string name="ar_status_aim">Inquadra l\'oggetto e premi Blocca Oggetto al Centro</string>
+    <string name="ar_status_min">Gira attorno all\'oggetto (%1$d/8 minimi)</string>
+    <string name="ar_status_good">Ottimo! Continua a coprire gli angoli mancanti</string>
+
+    <string name="tt_mat_ok">Tappetino OK • %1$d°</string>
+    <string name="tt_markers">Marker: %1$d/8</string>
+    <string name="tt_print_mat">Stampa Tappetino A4</string>
+    <string name="tt_status_ok">Ruota lentamente il piatto girevole (Nitidezza: %1$d)</string>
+    <string name="tt_status_aim">Tieni fermo il device e inquadra tutti gli 8 marker</string>
+
+    <string name="proc_title">Ricostruzione 3D Offline</string>
+    <string name="proc_notif_title">KinetiMesh — Elaborazione Offline</string>
+    <string name="proc_starting">Avvio ricostruzione 3D offline...</string>
+    <string name="proc_stage_1">Raffinamento pose fotocamera...</string>
+    <string name="proc_stage_2">Ricostruzione densa Multi-View Stereo...</string>
+    <string name="proc_stage_3">Fusione TSDF ed estrazione mesh...</string>
+    <string name="proc_stage_4">Chiusura watertight e export STL...</string>
+    <string name="proc_done">Modello STL pronto!</string>
+    <string name="proc_error_default">Errore durante la ricostruzione</string>
+    <string name="proc_back_home">Torna alla Home</string>
+
+    <string name="stl_not_found">File STL non trovato o non valido</string>
+    <string name="stl_wireframe_cd">Wireframe</string>
+    <string name="stl_dims">Dimensioni: %1$.1f × %2$.1f × %3$.1f mm • %4$d triangoli</string>
+    <string name="stl_watertight_ok">Watertight: Pronto per Stampa 3D</string>
+    <string name="stl_watertight_warn">Mesh aperta: verifica nello slicer</string>
+    <string name="stl_export_btn">Esporta / Condividi STL</string>
+    <string name="stl_share_title">Esporta STL per Stampa 3D</string>
+
+    <string name="mat_pdf_title">KinetiMesh — Tappetino Piatto Girevole (Raggio Marker = 90 mm)</string>
+    <string name="mat_pdf_sub">Stampa su A4 al 100% (senza adattamento) e posiziona l\'oggetto al centro</string>
+    <string name="mat_pdf_scale">Verifica scala: 50 mm</string>
+    <string name="mat_share_title">Stampa / Salva Tappetino A4</string>
+</resources>

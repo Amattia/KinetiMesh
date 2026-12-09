@@ -1,0 +1,96 @@
+<resources>
+    <string name="app_name">KinetiMesh</string>
+
+    <string name="splash_init">3D-Engine wird initialisiert...</string>
+    <string name="splash_loading_ndk">C++ NDK-Bibliotheken werden geladen...</string>
+    <string name="splash_vulkan">Vulkan GPU &amp; ARCore werden initialisiert...</string>
+    <string name="splash_multithread">Multi-Thread-Engine wird initialisiert...</string>
+    <string name="splash_ready">Bereit</string>
+
+    <string name="tut_skip">Überspringen</string>
+    <string name="tut_next">Weiter</string>
+    <string name="tut_start">Los geht\'s</string>
+    <string name="tut_step_label">Schritt %1$d von %2$d</string>
+
+    <string name="tut_1_title">Willkommen bei KinetiMesh</string>
+    <string name="tut_1_desc">Scanne reale Objekte 100% offline auf deinem Gerät und erstelle geschlossene STL-Modelle für den 3D-Druck.</string>
+
+    <string name="tut_2_title">Zwei Scan-Modi</string>
+    <string name="tut_2_desc">Nutze den Drehteller-Modus mit der druckbaren A4-Matte für höchste Präzision oder den Freien AR-Modus für größere Objekte.</string>
+
+    <string name="tut_3_title">Tipps für beste Qualität</string>
+    <string name="tut_3_desc">Sorge für gleichmäßiges Licht, vermeide glänzende oder transparente Oberflächen und bewege dich langsam bei grüner Schärfeanzeige.</string>
+
+    <string name="tut_4_title">Exportieren &amp; 3D-Drucken</string>
+    <string name="tut_4_desc">Prüfe dein 3D-Mesh in Millimetern, kontrolliere den Watertight-Status und teile die STL-Datei direkt mit deinem Slicer.</string>
+
+    <string name="home_subtitle_vulkan">NDK C++ • Vulkan GPU Offline</string>
+    <string name="home_subtitle_cpu">NDK C++ • Multi-Thread Offline</string>
+    <string name="home_mat_a4">A4-Matte</string>
+    <string name="home_modes_header">SCAN-MODI</string>
+    <string name="home_mode_turntable">Drehteller</string>
+    <string name="home_mode_turntable_sub_phone">Festes Gerät, hohe Präzision</string>
+    <string name="home_mode_turntable_sub_tablet">Festes Gerät auf Ständer, hohe Präzision mit A4-Matte</string>
+    <string name="home_mode_ar">Freies AR</string>
+    <string name="home_mode_ar_sub_phone">Um das Objekt gehen</string>
+    <string name="home_mode_ar_sub_tablet">Um das Objekt gehen mit 360°-ARCore-Führung</string>
+    <string name="home_saved_header">GESPEICHERTE 3D-MODELLE (%1$d)</string>
+    <string name="home_empty_title">Noch keine Scans</string>
+    <string name="home_empty_desc">Wähle Drehteller oder Freies AR, um eine druckbare STL-Datei 100% offline zu erstellen.</string>
+    <string name="home_scan_dims">%1$.1f × %2$.1f × %3$.1f mm • %4$d Tris</string>
+    <string name="home_watertight_ok">Watertight • Druckbereit</string>
+    <string name="home_watertight_open">Offenes Mesh</string>
+    <string name="home_no_stl">%1$d Frames erfasst (kein STL)</string>
+    <string name="home_delete">Löschen</string>
+    <string name="home_tutorial_cd">Tutorial</string>
+
+    <string name="back">Zurück</string>
+    <string name="quality_label">Qualität:</string>
+    <string name="quality_fast">Schnell</string>
+    <string name="quality_high">Hoch</string>
+    <string name="quality_ultra">Ultra</string>
+    <string name="auto_label">Auto</string>
+    <string name="capture_cd">Aufnehmen</string>
+    <string name="generate_3d">3D erstellen (%1$d)</string>
+
+    <string name="ar_not_supported">ARCore ist auf diesem Gerät nicht verfügbar oder nicht autorisiert.</string>
+    <string name="ar_go_back">Zurück</string>
+    <string name="ar_sharp_ok">Schärfe OK (%1$d)</string>
+    <string name="ar_sharp_blur">Langsamer bewegen (%1$d)</string>
+    <string name="ar_radius_cm">Objektradius: %1$d cm</string>
+    <string name="ar_lock_center">Objekt zentrieren</string>
+    <string name="ar_status_init">Gerät langsam bewegen, um ARCore zu starten...</string>
+    <string name="ar_status_aim">Objekt anvisieren und Objekt zentrieren tippen</string>
+    <string name="ar_status_min">Um das Objekt gehen (%1$d/8 min.)</string>
+    <string name="ar_status_good">Super! Weitere Winkel abdecken</string>
+
+    <string name="tt_mat_ok">Matte OK • %1$d°</string>
+    <string name="tt_markers">Marker: %1$d/8</string>
+    <string name="tt_print_mat">A4-Matte drucken</string>
+    <string name="tt_status_ok">Drehteller langsam drehen (Schärfe: %1$d)</string>
+    <string name="tt_status_aim">Gerät ruhig halten und alle 8 Marker erfassen</string>
+
+    <string name="proc_title">Offline-3D-Rekonstruktion</string>
+    <string name="proc_notif_title">KinetiMesh — Offline-Verarbeitung</string>
+    <string name="proc_starting">3D-Rekonstruktion wird gestartet...</string>
+    <string name="proc_stage_1">Kamerapositionen werden verfeinert...</string>
+    <string name="proc_stage_2">Dichtes Multi-View-Stereo...</string>
+    <string name="proc_stage_3">TSDF-Fusion &amp; Mesh-Extraktion...</string>
+    <string name="proc_stage_4">Watertight-Verschluss &amp; STL-Export...</string>
+    <string name="proc_done">STL-Modell bereit!</string>
+    <string name="proc_error_default">Fehler bei der Rekonstruktion</string>
+    <string name="proc_back_home">Zur Startseite</string>
+
+    <string name="stl_not_found">STL-Datei nicht gefunden oder ungültig</string>
+    <string name="stl_wireframe_cd">Drahtgitter</string>
+    <string name="stl_dims">Abmessungen: %1$.1f × %2$.1f × %3$.1f mm • %4$d Dreiecke</string>
+    <string name="stl_watertight_ok">Watertight: Bereit für den 3D-Druck</string>
+    <string name="stl_watertight_warn">Offenes Mesh: Im Slicer prüfen</string>
+    <string name="stl_export_btn">STL exportieren / teilen</string>
+    <string name="stl_share_title">STL für 3D-Druck exportieren</string>
+
+    <string name="mat_pdf_title">KinetiMesh — Drehteller-Matte (Markerradius = 90 mm)</string>
+    <string name="mat_pdf_sub">Auf A4 in 100% drucken (ohne Anpassung) und Objekt mittig platzieren</string>
+    <string name="mat_pdf_scale">Maßstabskontrolle: 50 mm</string>
+    <string name="mat_share_title">A4-Matte drucken / speichern</string>
+</resources>

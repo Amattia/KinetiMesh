@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Scanner3D" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash_dark_bg</item>
+        <item name="android:statusBarColor">@color/splash_dark_bg</item>
+        <item name="android:navigationBarColor">@color/splash_dark_bg</item>
+    </style>
+</resources>

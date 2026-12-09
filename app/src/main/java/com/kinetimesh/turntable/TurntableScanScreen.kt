@@ -1,0 +1,369 @@
+package com.kinetimesh.turntable
+
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.util.Size
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kinetimesh.R
+import com.kinetimesh.ar.ScanDatasetWriter
+import com.kinetimesh.nativebridge.NativeScanner
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+@Composable
+fun TurntableScanScreen(
+    scanDir: File,
+    onBack: () -> Unit,
+    onFinishCapture: (frameCount: Int, basePlaneY: Float, qualityMode: Int) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var capturedCount by remember { mutableIntStateOf(0) }
+    var markersFound by remember { mutableIntStateOf(0) }
+    var poseDetected by remember { mutableStateOf(false) }
+    var currentAngleDeg by remember { mutableFloatStateOf(0f) }
+    var sharpnessScore by remember { mutableDoubleStateOf(0.0) }
+    var autoCapture by remember { mutableStateOf(true) }
+    var qualityMode by remember { mutableIntStateOf(1) }
+    var objectRadiusM by remember { mutableFloatStateOf(0.085f) }
+    var sectorStates by remember { mutableStateOf(BooleanArray(36)) }
+    val manualCaptureRequested = remember { AtomicBoolean(false) }
+
+    val sectors = remember { BooleanArray(36) }
+    val writer = remember {
+        ScanDatasetWriter(
+            scanDir = scanDir,
+            objectCenter = floatArrayOf(0f, 0.055f, 0f),
+            objectRadius = objectRadiusM,
+            basePlaneY = 0.002f // Turntable mat plane is at Y = 0
+        )
+    }
+    val executor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(Unit) {
+        onDispose { executor.shutdown() }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val previewView = PreviewView(ctx)
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                cameraProviderFuture.addListener({
+                    val cameraProvider = cameraProviderFuture.get()
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+
+                    val resSelector = ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1280, 720),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+
+                    val analysis = ImageAnalysis.Builder()
+                        .setResolutionSelector(resSelector)
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                        .build()
+
+                    var fx = 0f; var fy = 0f; var cx = 0f; var cy = 0f
+                    var lastCaptureMs = 0L
+                    var directScratch: ByteBuffer? = null
+
+                    analysis.setAnalyzer(executor) { imageProxy ->
+                        val w = imageProxy.width
+                        val h = imageProxy.height
+                        if (fx == 0f) {
+                            val f = 0.86f * max(w, h)
+                            fx = f; fy = f
+                            cx = w * 0.5f; cy = h * 0.5f
+                        }
+
+                        val yPlane = imageProxy.planes[0]
+                        val rawBuf = yPlane.buffer
+                        val stride = yPlane.rowStride
+
+                        val directBuf = if (rawBuf.isDirect && rawBuf.position() == 0) {
+                            rawBuf
+                        } else {
+                            val dup = rawBuf.duplicate()
+                            dup.rewind()
+                            val cap = dup.remaining()
+                            val scratch = directScratch?.takeIf { it.capacity() >= cap }
+                                ?: ByteBuffer.allocateDirect(cap).also { directScratch = it }
+                            scratch.clear()
+                            scratch.put(dup)
+                            scratch.flip()
+                            scratch
+                        }
+
+                        val sharp = NativeScanner.nativeComputeSharpness(directBuf, w, h, stride)
+                        val poseData = NativeScanner.nativeEstimateTurntablePose(
+                            lumaBuffer = directBuf,
+                            width = w,
+                            height = h,
+                            rowStride = stride,
+                            fx = fx,
+                            fy = fy,
+                            cx = cx,
+                            cy = cy,
+                            matRadiusMeters = TurntableMatGenerator.MAT_RADIUS_MM * 0.001f
+                        )
+
+                        val detected = poseData[0] > 0.5f
+                        val found = poseData[1].toInt()
+                        val angle = poseData[2]
+                        val sectorIdx = ((angle / 10f).toInt()).coerceIn(0, 35)
+
+                        val now = System.currentTimeMillis()
+                        val manual = manualCaptureRequested.getAndSet(false)
+
+                        val autoReady = autoCapture &&
+                            detected &&
+                            sharp >= 45.0 &&
+                            !sectors[sectorIdx] &&
+                            (now - lastCaptureMs > 300L)
+
+                        if ((manual && detected) || autoReady) {
+                            directBuf.rewind()
+                            val bytes = ByteArray(directBuf.remaining())
+                            directBuf.get(bytes)
+                            if (writer.saveTurntableFrame(bytes, w, h, stride, fx, fy, cx, cy, poseData)) {
+                                sectors[sectorIdx] = true
+                                lastCaptureMs = now
+                            }
+                        }
+
+                        ContextCompat.getMainExecutor(ctx).execute {
+                            sharpnessScore = sharp
+                            poseDetected = detected
+                            markersFound = found
+                            currentAngleDeg = angle
+                            capturedCount = writer.frameCount
+                            sectorStates = sectors.copyOf()
+                        }
+
+                        imageProxy.close()
+                    }
+
+                    runCatching {
+                        cameraProvider.unbindAll()
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            preview,
+                            analysis
+                        )
+                    }
+                }, ContextCompat.getMainExecutor(ctx))
+                previewView
+            }
+        )
+
+        // Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = Color.White)
+            }
+
+            Surface(
+                color = Color.Black.copy(alpha = 0.68f),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .background(if (poseDetected) Color(0xFF4CAF50) else Color(0xFFFF5252), CircleShape)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (poseDetected) {
+                            stringResource(R.string.tt_mat_ok, currentAngleDeg.toInt())
+                        } else {
+                            stringResource(R.string.tt_markers, markersFound)
+                        },
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+
+            FilledTonalIconButton(
+                onClick = { TurntableMatGenerator.generateAndShareMatPdf(context) }
+            ) {
+                Icon(Icons.Default.Print, contentDescription = stringResource(R.string.tt_print_mat))
+            }
+        }
+
+        // 360-degree Turntable Sector Ring
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 72.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(96.dp)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val sweep = 360f / 36f
+                    val radius = size.minDimension * 0.40f
+                    for (i in 0 until 36) {
+                        drawArc(
+                            color = if (sectorStates[i]) Color(0xFF00E676) else Color.White.copy(alpha = 0.25f),
+                            startAngle = i * sweep - 90f,
+                            sweepAngle = sweep - 2.5f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - radius, center.y - radius),
+                            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+                            style = Stroke(width = 12f, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+                Surface(color = Color.Black.copy(alpha = 0.7f), shape = CircleShape) {
+                    Text(
+                        text = "$capturedCount/36",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        // Bottom Controls (constrained for tablet, safe-area padded for S23)
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(12.dp),
+            color = Color(0xFF0E1624).copy(alpha = 0.92f),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = if (poseDetected) {
+                        stringResource(R.string.tt_status_ok, sharpnessScore.toInt())
+                    } else {
+                        stringResource(R.string.tt_status_aim)
+                    },
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.quality_label), color = Color(0xFFB0BEC5), style = MaterialTheme.typography.labelMedium)
+                    listOf(
+                        0 to stringResource(R.string.quality_fast),
+                        1 to stringResource(R.string.quality_high),
+                        2 to stringResource(R.string.quality_ultra)
+                    ).forEach { (mode, label) ->
+                        FilterChip(
+                            selected = qualityMode == mode,
+                            onClick = { qualityMode = mode },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = autoCapture, onCheckedChange = { autoCapture = it })
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.auto_label), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    FilledIconButton(
+                        onClick = { manualCaptureRequested.set(true) },
+                        enabled = poseDetected,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = stringResource(R.string.capture_cd))
+                    }
+
+                    Button(
+                        onClick = {
+                            writer.finalizeMetadata()
+                            onFinishCapture(capturedCount, 0.002f, qualityMode)
+                        },
+                        enabled = capturedCount >= 8,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C853))
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.generate_3d, capturedCount))
+                    }
+                }
+            }
+        }
+    }
+}

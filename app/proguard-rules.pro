@@ -1,0 +1,2 @@
+-keep class com.kinetimesh.nativebridge.** { *; }
+-keep class com.kinetimesh.data.** { *; }

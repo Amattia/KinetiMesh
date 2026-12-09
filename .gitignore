@@ -1,0 +1,21 @@
+# Gradle & Android Studio
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Outputs & temp
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.log
+.DS_Store
+Thumbs.db

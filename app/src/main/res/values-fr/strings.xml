@@ -1,0 +1,96 @@
+<resources>
+    <string name="app_name">KinetiMesh</string>
+
+    <string name="splash_init">Initialisation du moteur 3D...</string>
+    <string name="splash_loading_ndk">Chargement des bibliothèques NDK C++...</string>
+    <string name="splash_vulkan">Initialisation GPU Vulkan et ARCore...</string>
+    <string name="splash_multithread">Initialisation du moteur multi-thread...</string>
+    <string name="splash_ready">Prêt</string>
+
+    <string name="tut_skip">Passer</string>
+    <string name="tut_next">Suivant</string>
+    <string name="tut_start">Commencer</string>
+    <string name="tut_step_label">Étape %1$d sur %2$d</string>
+
+    <string name="tut_1_title">Bienvenue dans KinetiMesh</string>
+    <string name="tut_1_desc">Numérisez des objets réels 100% hors ligne et générez des modèles STL étanches prêts pour l\'impression 3D.</string>
+
+    <string name="tut_2_title">Deux Modes de Scan</string>
+    <string name="tut_2_desc">Utilisez le Plateau Tournant avec le tapis A4 imprimable pour une précision maximale, ou le Mode AR Libre pour tourner autour de l\'objet.</string>
+
+    <string name="tut_3_title">Conseils de Qualité</string>
+    <string name="tut_3_desc">Placez l\'objet sous un éclairage diffus. Évitez les surfaces brillantes ou transparentes et bougez lentement lorsque la netteté est verte.</string>
+
+    <string name="tut_4_title">Exporter et Imprimer en 3D</string>
+    <string name="tut_4_desc">Vérifiez le modèle 3D en millimètres, contrôlez l\'étanchéité (watertight) et partagez le fichier STL vers votre slicer.</string>
+
+    <string name="home_subtitle_vulkan">NDK C++ • GPU Vulkan Hors Ligne</string>
+    <string name="home_subtitle_cpu">NDK C++ • Multi-Thread Hors Ligne</string>
+    <string name="home_mat_a4">Tapis A4</string>
+    <string name="home_modes_header">MODES DE SCAN</string>
+    <string name="home_mode_turntable">Plateau Tournant</string>
+    <string name="home_mode_turntable_sub_phone">Appareil fixe, haute précision</string>
+    <string name="home_mode_turntable_sub_tablet">Appareil fixe sur support, haute précision avec tapis A4</string>
+    <string name="home_mode_ar">AR Libre</string>
+    <string name="home_mode_ar_sub_phone">Tournez autour de l\'objet</string>
+    <string name="home_mode_ar_sub_tablet">Tournez autour de l\'objet avec guide ARCore 360°</string>
+    <string name="home_saved_header">MODÈLES 3D ENREGISTRÉS (%1$d)</string>
+    <string name="home_empty_title">Aucun scan pour l\'instant</string>
+    <string name="home_empty_desc">Choisissez Plateau Tournant ou AR Libre pour créer un fichier STL imprimable en 3D, 100% hors ligne.</string>
+    <string name="home_scan_dims">%1$.1f × %2$.1f × %3$.1f mm • %4$d tris</string>
+    <string name="home_watertight_ok">Étanche • Prêt à imprimer</string>
+    <string name="home_watertight_open">Maillage ouvert</string>
+    <string name="home_no_stl">%1$d images capturées (STL non généré)</string>
+    <string name="home_delete">Supprimer</string>
+    <string name="home_tutorial_cd">Tutoriel</string>
+
+    <string name="back">Retour</string>
+    <string name="quality_label">Qualité :</string>
+    <string name="quality_fast">Rapide</string>
+    <string name="quality_high">Haute</string>
+    <string name="quality_ultra">Ultra</string>
+    <string name="auto_label">Auto</string>
+    <string name="capture_cd">Capturer</string>
+    <string name="generate_3d">Créer 3D (%1$d)</string>
+
+    <string name="ar_not_supported">ARCore n\'est pas disponible ou autorisé sur cet appareil.</string>
+    <string name="ar_go_back">Retour</string>
+    <string name="ar_sharp_ok">Netteté OK (%1$d)</string>
+    <string name="ar_sharp_blur">Bougez plus lentement (%1$d)</string>
+    <string name="ar_radius_cm">Rayon objet : %1$d cm</string>
+    <string name="ar_lock_center">Verrouiller au Centre</string>
+    <string name="ar_status_init">Bougez lentement pour initialiser ARCore...</string>
+    <string name="ar_status_aim">Cadrez l\'objet et appuyez sur Verrouiller au Centre</string>
+    <string name="ar_status_min">Tournez autour de l\'objet (%1$d/8 min)</string>
+    <string name="ar_status_good">Parfait ! Continuez à couvrir les angles manquants</string>
+
+    <string name="tt_mat_ok">Tapis OK • %1$d°</string>
+    <string name="tt_markers">Marqueurs : %1$d/8</string>
+    <string name="tt_print_mat">Imprimer Tapis A4</string>
+    <string name="tt_status_ok">Tournez lentement le plateau (Netteté : %1$d)</string>
+    <string name="tt_status_aim">Gardez l\'appareil fixe et cadrez les 8 marqueurs</string>
+
+    <string name="proc_title">Reconstruction 3D Hors Ligne</string>
+    <string name="proc_notif_title">KinetiMesh — Traitement Hors Ligne</string>
+    <string name="proc_starting">Démarrage de la reconstruction 3D...</string>
+    <string name="proc_stage_1">Affinage des poses caméra...</string>
+    <string name="proc_stage_2">Stéréo Multi-Vues dense...</string>
+    <string name="proc_stage_3">Fusion TSDF et extraction du maillage...</string>
+    <string name="proc_stage_4">Fermeture étanche et export STL...</string>
+    <string name="proc_done">Modèle STL prêt !</string>
+    <string name="proc_error_default">Erreur lors de la reconstruction</string>
+    <string name="proc_back_home">Retour à l\'accueil</string>
+
+    <string name="stl_not_found">Fichier STL introuvable ou invalide</string>
+    <string name="stl_wireframe_cd">Filaire</string>
+    <string name="stl_dims">Dimensions : %1$.1f × %2$.1f × %3$.1f mm • %4$d triangles</string>
+    <string name="stl_watertight_ok">Étanche : Prêt pour l\'impression 3D</string>
+    <string name="stl_watertight_warn">Maillage ouvert : vérifiez dans le slicer</string>
+    <string name="stl_export_btn">Exporter / Partager STL</string>
+    <string name="stl_share_title">Exporter STL pour Impression 3D</string>
+
+    <string name="mat_pdf_title">KinetiMesh — Tapis Plateau Tournant (Rayon = 90 mm)</string>
+    <string name="mat_pdf_sub">Imprimez en A4 à 100% (sans mise à l\'échelle) et placez l\'objet au centre</string>
+    <string name="mat_pdf_scale">Vérification échelle : 50 mm</string>
+    <string name="mat_share_title">Imprimer / Enregistrer Tapis A4</string>
+</resources>

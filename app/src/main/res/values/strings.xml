@@ -1,0 +1,105 @@
+<resources>
+    <string name="app_name">KinetiMesh</string>
+
+    <!-- Splash -->
+    <string name="splash_init">Initializing 3D engine...</string>
+    <string name="splash_loading_ndk">Loading C++ NDK libraries...</string>
+    <string name="splash_vulkan">Initializing Vulkan GPU &amp; ARCore...</string>
+    <string name="splash_multithread">Initializing multi-thread engine...</string>
+    <string name="splash_ready">Ready</string>
+
+    <!-- Tutorial -->
+    <string name="tut_skip">Skip</string>
+    <string name="tut_next">Next</string>
+    <string name="tut_start">Get Started</string>
+    <string name="tut_step_label">Step %1$d of %2$d</string>
+
+    <string name="tut_1_title">Welcome to KinetiMesh</string>
+    <string name="tut_1_desc">Scan real-world objects 100% offline on your device and generate watertight STL models ready for 3D printing.</string>
+
+    <string name="tut_2_title">Two Scanning Modes</string>
+    <string name="tut_2_desc">Use Turntable Mode with the printable A4 mat for maximum precision on small parts, or Free AR Mode to walk around larger objects.</string>
+
+    <string name="tut_3_title">Tips for Best Quality</string>
+    <string name="tut_3_desc">Place the object on a well-lit surface with even lighting. Avoid shiny or transparent materials and move smoothly while the sharpness indicator is green.</string>
+
+    <string name="tut_4_title">Export &amp; 3D Print</string>
+    <string name="tut_4_desc">Inspect your 3D mesh in millimeters, verify watertight status, and share the STL file directly to your slicer.</string>
+
+    <!-- Home -->
+    <string name="home_subtitle_vulkan">NDK C++ • Vulkan GPU Offline</string>
+    <string name="home_subtitle_cpu">NDK C++ • Multi-Thread Offline</string>
+    <string name="home_mat_a4">A4 Mat</string>
+    <string name="home_modes_header">SCANNING MODES</string>
+    <string name="home_mode_turntable">Turntable</string>
+    <string name="home_mode_turntable_sub_phone">Fixed device, high precision</string>
+    <string name="home_mode_turntable_sub_tablet">Fixed device on stand, high precision with A4 mat</string>
+    <string name="home_mode_ar">Free AR</string>
+    <string name="home_mode_ar_sub_phone">Walk around object</string>
+    <string name="home_mode_ar_sub_tablet">Walk around object with 360° ARCore guide</string>
+    <string name="home_saved_header">SAVED 3D MODELS (%1$d)</string>
+    <string name="home_empty_title">No scans yet</string>
+    <string name="home_empty_desc">Choose Turntable or Free AR to create a printable STL file, 100% offline.</string>
+    <string name="home_scan_dims">%1$.1f × %2$.1f × %3$.1f mm • %4$d tris</string>
+    <string name="home_watertight_ok">Watertight • Print ready</string>
+    <string name="home_watertight_open">Open mesh</string>
+    <string name="home_no_stl">%1$d frames captured (STL not generated)</string>
+    <string name="home_delete">Delete</string>
+    <string name="home_tutorial_cd">Tutorial</string>
+
+    <!-- Common Scan -->
+    <string name="back">Back</string>
+    <string name="quality_label">Quality:</string>
+    <string name="quality_fast">Fast</string>
+    <string name="quality_high">High</string>
+    <string name="quality_ultra">Ultra</string>
+    <string name="auto_label">Auto</string>
+    <string name="capture_cd">Capture</string>
+    <string name="generate_3d">Build 3D (%1$d)</string>
+
+    <!-- AR Scan -->
+    <string name="ar_not_supported">ARCore is not available or not authorized on this device.</string>
+    <string name="ar_go_back">Go back</string>
+    <string name="ar_sharp_ok">Sharpness OK (%1$d)</string>
+    <string name="ar_sharp_blur">Move slower (%1$d)</string>
+    <string name="ar_radius_cm">Object radius: %1$d cm</string>
+    <string name="ar_lock_center">Lock Object at Center</string>
+    <string name="ar_status_init">Move device slowly to initialize ARCore...</string>
+    <string name="ar_status_aim">Frame the object and tap Lock Object at Center</string>
+    <string name="ar_status_min">Walk around the object (%1$d/8 min)</string>
+    <string name="ar_status_good">Great! Keep covering missing angles</string>
+
+    <!-- Turntable Scan -->
+    <string name="tt_mat_ok">Mat OK • %1$d°</string>
+    <string name="tt_markers">Markers: %1$d/8</string>
+    <string name="tt_print_mat">Print A4 Mat</string>
+    <string name="tt_status_ok">Slowly rotate the turntable (Sharpness: %1$d)</string>
+    <string name="tt_status_aim">Keep device still and frame all 8 mat markers</string>
+
+    <!-- Processing -->
+    <string name="proc_title">Offline 3D Reconstruction</string>
+    <string name="proc_notif_title">KinetiMesh — Offline Processing</string>
+    <string name="proc_starting">Starting offline 3D reconstruction...</string>
+    <string name="proc_stage_1">Refining camera poses...</string>
+    <string name="proc_stage_2">Dense Multi-View Stereo...</string>
+    <string name="proc_stage_3">TSDF fusion &amp; mesh extraction...</string>
+    <string name="proc_stage_4">Watertight sealing &amp; STL export...</string>
+    <string name="proc_done">STL model ready!</string>
+    <string name="proc_error_default">Error during reconstruction</string>
+    <string name="proc_back_home">Back to Home</string>
+
+    <!-- STL Preview -->
+    <string name="stl_not_found">STL file not found or invalid</string>
+    <string name="stl_wireframe_cd">Wireframe</string>
+    <string name="stl_dims">Dimensions: %1$.1f × %2$.1f × %3$.1f mm • %4$d triangles</string>
+    <string name="stl_watertight_ok">Watertight: Ready for 3D Printing</string>
+    <string name="stl_watertight_warn">Open mesh: check in slicer</string>
+    <string name="stl_export_btn">Export / Share STL</string>
+    <string name="stl_share_title">Export STL for 3D Printing</string>
+
+    <!-- Printable Mat PDF -->
+    <string name="mat_pdf_title">KinetiMesh — Turntable Mat (Marker Radius = 90 mm)</string>
+    <string name="mat_pdf_sub">Print on A4 at 100% scale (no fit-to-page) and place the object in the center</string>
+    <string name="mat_pdf_scale">Scale check: 50 mm</string>
+    <string name="mat_share_title">Print / Save A4 Mat</string>
+</resources>
