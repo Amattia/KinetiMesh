@@ -60,6 +60,20 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeComputeSharpness(
     return s3d::computeSharpnessScore(ptr, width, height, rowStride);
 }
 
+JNIEXPORT jdouble JNICALL
+Java_com_kinetimesh_nativebridge_NativeScanner_nativeComputeBrightness(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jobject lumaBuffer,
+    jint width,
+    jint height,
+    jint rowStride
+) {
+    auto* ptr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(lumaBuffer));
+    if (!ptr) return 128.0;
+    return s3d::computeMeanBrightness(ptr, width, height, rowStride);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_kinetimesh_nativebridge_NativeScanner_nativeIsVulkanSupported(
     JNIEnv* /*env*/,
@@ -252,6 +266,27 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeMergeStlsIcp(
     auto rep = s3d::mergeTwoStlWithIcp(pathA, pathB, outPath);
     bool ok = rep.triangleCount > 0;
     return env->NewStringUTF(buildReportJson(ok, rep, emptyPose, ok ? "" : "Fusione ICP fallita").c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_kinetimesh_nativebridge_NativeScanner_nativeHollowStl(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring jInputStlPath,
+    jstring jOutputStlPath,
+    jfloat wallThicknessMm
+) {
+    const char* cIn = env->GetStringUTFChars(jInputStlPath, nullptr);
+    const char* cOut = env->GetStringUTFChars(jOutputStlPath, nullptr);
+    std::string inPath(cIn ? cIn : "");
+    std::string outPath(cOut ? cOut : "");
+    if (cIn) env->ReleaseStringUTFChars(jInputStlPath, cIn);
+    if (cOut) env->ReleaseStringUTFChars(jOutputStlPath, cOut);
+
+    s3d::PoseRefineStats emptyPose;
+    auto rep = s3d::hollowStlForResin(inPath, outPath, wallThicknessMm);
+    bool ok = rep.triangleCount > 0;
+    return env->NewStringUTF(buildReportJson(ok, rep, emptyPose, ok ? "" : "Svuotamento SLA fallito").c_str());
 }
 
 } // extern "C"

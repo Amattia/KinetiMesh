@@ -1,4 +1,5 @@
 #include "mesh_print_prep.h"
+#include "tsdf_mesher.h"
 #include <unordered_map>
 #include <queue>
 #include <cstdio>
@@ -492,6 +493,140 @@ PrintPrepReport editExistingStl(
 
     inspectMeshTopology(mesh, rep);
     if (!writeBinaryStl(mesh, outputPath)) {
+        rep.triangleCount = 0;
+    }
+    return rep;
+}
+
+PrintPrepReport hollowStlForResin(
+    const std::string& inputPath,
+    const std::string& outputPath,
+    float wallThicknessMm
+) {
+    PrintPrepReport rep;
+    TriangleMesh mesh;
+    if (!readBinaryStl(inputPath, mesh)) return rep;
+
+    float wall = std::clamp(wallThicknessMm, 1.0f, 10.0f);
+    BoundingBox bb;
+    for (const auto& v : mesh.vertices) bb.expand(v);
+    Vec3 sz = bb.size();
+    float maxSpan = std::max({sz.x, sz.y, sz.z, 10.0f}) * 1.15f;
+
+    const int D = 96;
+    float voxelSize = maxSpan / static_cast<float>(D - 4);
+    Vec3 c0 = bb.center();
+    Vec3 origin{c0.x - 0.5f * D * voxelSize, c0.y - 0.5f * D * voxelSize, c0.z - 0.5f * D * voxelSize};
+    const size_t total = static_cast<size_t>(D) * D * D;
+
+    std::vector<uint8_t> occ(total, 0);
+    auto markPoint = [&](const Vec3& p) {
+        int gx = static_cast<int>(std::floor((p.x - origin.x) / voxelSize));
+        int gy = static_cast<int>(std::floor((p.y - origin.y) / voxelSize));
+        int gz = static_cast<int>(std::floor((p.z - origin.z) / voxelSize));
+        if (gx > 0 && gy > 0 && gz > 0 && gx < D - 1 && gy < D - 1 && gz < D - 1) {
+            occ[(static_cast<size_t>(gz) * D + gy) * D + gx] = 1;
+        }
+    };
+
+    for (const auto& f : mesh.faces) {
+        const Vec3& v0 = mesh.vertices[f[0]];
+        const Vec3& v1 = mesh.vertices[f[1]];
+        const Vec3& v2 = mesh.vertices[f[2]];
+        float maxEdge = std::max({(v1 - v0).norm(), (v2 - v1).norm(), (v0 - v2).norm()});
+        int steps = std::clamp(static_cast<int>(std::ceil(maxEdge / voxelSize)), 2, 48);
+        for (int iu = 0; iu <= steps; ++iu) {
+            float u = static_cast<float>(iu) / static_cast<float>(steps);
+            for (int iv = 0; iv <= steps - iu; ++iv) {
+                float v = static_cast<float>(iv) / static_cast<float>(steps);
+                markPoint(v0 * (1.0f - u - v) + v1 * u + v2 * v);
+            }
+        }
+    }
+
+    std::vector<int> stack;
+    stack.reserve(65536);
+    occ[0] = 2;
+    stack.push_back(0);
+    while (!stack.empty()) {
+        int idx = stack.back();
+        stack.pop_back();
+        int x = idx % D;
+        int y = (idx / D) % D;
+        int z = idx / (D * D);
+        const int d6[6][3] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+        for (int k = 0; k < 6; ++k) {
+            int nx = x + d6[k][0], ny = y + d6[k][1], nz = z + d6[k][2];
+            if (nx < 0 || ny < 0 || nz < 0 || nx >= D || ny >= D || nz >= D) continue;
+            size_t nIdx = (static_cast<size_t>(nz) * D + ny) * D + nx;
+            if (occ[nIdx] == 0) {
+                occ[nIdx] = 2;
+                stack.push_back(static_cast<int>(nIdx));
+            }
+        }
+    }
+
+    std::vector<float> distMm(total, 1e6f);
+    std::vector<int> bfs;
+    bfs.reserve(65536);
+    for (size_t i = 0; i < total; ++i) {
+        if (occ[i] == 1) {
+            distMm[i] = 0.0f;
+            bfs.push_back(static_cast<int>(i));
+        }
+    }
+    size_t head = 0;
+    while (head < bfs.size()) {
+        int idx = bfs[head++];
+        float nd = distMm[idx] + voxelSize;
+        if (nd > wall + voxelSize * 2.0f) continue;
+        int x = idx % D;
+        int y = (idx / D) % D;
+        int z = idx / (D * D);
+        const int d6[6][3] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+        for (int k = 0; k < 6; ++k) {
+            int nx = x + d6[k][0], ny = y + d6[k][1], nz = z + d6[k][2];
+            if (nx < 0 || ny < 0 || nz < 0 || nx >= D || ny >= D || nz >= D) continue;
+            size_t nIdx = (static_cast<size_t>(nz) * D + ny) * D + nx;
+            if (occ[nIdx] == 0 && nd < distMm[nIdx]) {
+                distMm[nIdx] = nd;
+                bfs.push_back(static_cast<int>(nIdx));
+            }
+        }
+    }
+
+    std::vector<float> field(total, 1.0f);
+    for (int z = 0; z < D; ++z) {
+        float wz = origin.z + (z + 0.5f) * voxelSize;
+        for (int y = 0; y < D; ++y) {
+            float wy = origin.y + (y + 0.5f) * voxelSize;
+            for (int x = 0; x < D; ++x) {
+                float wx = origin.x + (x + 0.5f) * voxelSize;
+                size_t idx = (static_cast<size_t>(z) * D + y) * D + x;
+                if (occ[idx] != 2 && distMm[idx] <= wall) {
+                    bool inDrainHole = (wz <= bb.min.z + wall + 2.0f) && ((wx * wx + wy * wy) <= 4.0f);
+                    if (!inDrainHole) {
+                        field[idx] = -1.0f;
+                    }
+                }
+            }
+        }
+    }
+
+    TriangleMesh hollowed = extractMarchingCubesFromField(field, nullptr, D, origin, voxelSize);
+    if (hollowed.faces.empty()) return rep;
+
+    BoundingBox bbOut;
+    for (const auto& v : hollowed.vertices) bbOut.expand(v);
+    Vec3 cOut = bbOut.center();
+    for (auto& v : hollowed.vertices) {
+        v.x -= cOut.x;
+        v.y -= cOut.y;
+        v.z -= bbOut.min.z;
+    }
+
+    inspectMeshTopology(hollowed, rep);
+    if (!writeBinaryStl(hollowed, outputPath)) {
         rep.triangleCount = 0;
     }
     return rep;

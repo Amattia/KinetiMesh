@@ -111,4 +111,16 @@
     <string name="mat_pdf_sub">Stampa su A4 al 100% (senza adattamento) e posiziona l\'oggetto al centro</string>
     <string name="mat_pdf_scale">Verifica scala: 50 mm</string>
     <string name="mat_share_title">Stampa / Salva Tappetino A4</string>
+
+    <string name="light_too_dark">Troppo buio — aumenta la luce</string>
+    <string name="light_too_bright">Troppo luminoso — riduci i riflessi</string>
+    <string name="tt_ae_lock_cd">Blocca Esposizione</string>
+    <string name="caliper_cd">Calibro 3D</string>
+    <string name="caliper_pick_1">Tocca il 1° punto sul modello</string>
+    <string name="caliper_pick_2">Tocca il 2° punto sul modello</string>
+    <string name="caliper_dist">Distanza: %1$.1f mm</string>
+    <string name="printer_fits_ok">Rientra nel piatto</string>
+    <string name="printer_fits_warn">Supera il volume di stampa!</string>
+    <string name="sla_wall_mm">Parete: %1$.1f mm</string>
+    <string name="sla_hollow_btn">Svuota (SLA)</string>
 </resources>

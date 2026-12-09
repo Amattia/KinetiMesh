@@ -3,11 +3,14 @@ package com.kinetimesh.turntable
 import android.Manifest
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -27,6 +30,8 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +72,9 @@ fun TurntableScanScreen(
     var poseDetected by remember { mutableStateOf(false) }
     var currentAngleDeg by remember { mutableFloatStateOf(0f) }
     var sharpnessScore by remember { mutableDoubleStateOf(0.0) }
+    var brightnessScore by remember { mutableDoubleStateOf(128.0) }
+    var aeLocked by remember { mutableStateOf(false) }
+    var cameraControlRef by remember { mutableStateOf<Camera2CameraControl?>(null) }
     var autoCapture by remember { mutableStateOf(true) }
     var qualityMode by remember { mutableIntStateOf(1) }
     var objectRadiusM by remember { mutableFloatStateOf(0.085f) }
@@ -171,6 +179,7 @@ fun TurntableScanScreen(
                         }
 
                         val sharp = NativeScanner.nativeComputeSharpness(directBuf, w, h, stride)
+                        val bright = NativeScanner.nativeComputeBrightness(directBuf, w, h, stride)
                         val poseData = NativeScanner.nativeEstimateTurntablePose(
                             lumaBuffer = directBuf,
                             width = w,
@@ -201,7 +210,17 @@ fun TurntableScanScreen(
                             directBuf.rewind()
                             val bytes = ByteArray(directBuf.remaining())
                             directBuf.get(bytes)
+                            val savedIdx = writer.frameCount
                             if (writer.saveTurntableFrame(bytes, w, h, stride, fx, fy, cx, cy, poseData)) {
+                                if (imageProxy.planes.size >= 3) {
+                                    val uP = imageProxy.planes[1]; val vP = imageProxy.planes[2]
+                                    writer.saveCompactRgbFromPlanes(
+                                        directBuf, stride, 1,
+                                        uP.buffer, uP.rowStride, uP.pixelStride,
+                                        vP.buffer, vP.rowStride, vP.pixelStride,
+                                        w, h, savedIdx
+                                    )
+                                }
                                 sectors[sectorIdx] = true
                                 lastCaptureMs = now
                                 bleController.sendStepCommand(10)
@@ -210,6 +229,7 @@ fun TurntableScanScreen(
 
                         ContextCompat.getMainExecutor(ctx).execute {
                             sharpnessScore = sharp
+                            brightnessScore = bright
                             poseDetected = detected
                             markersFound = found
                             currentAngleDeg = angle
@@ -228,6 +248,7 @@ fun TurntableScanScreen(
                             preview,
                             analysis
                         )
+                        cameraControlRef = Camera2CameraControl.from(camera.cameraControl)
                         val c2Info = Camera2CameraInfo.from(camera.cameraInfo)
                         val cal = c2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
                         val activeArray = c2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
@@ -290,6 +311,23 @@ fun TurntableScanScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton(
+                    onClick = {
+                        aeLocked = !aeLocked
+                        cameraControlRef?.setCaptureRequestOptions(
+                            CaptureRequestOptions.Builder()
+                                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, aeLocked)
+                                .build()
+                        )
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (aeLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = stringResource(R.string.tt_ae_lock_cd),
+                        tint = if (aeLocked) Color(0xFF00E676) else Color.White
+                    )
+                }
+
                 FilledTonalIconButton(
                     onClick = {
                         if (bleConnectedName != null) {
@@ -371,12 +409,13 @@ fun TurntableScanScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = if (poseDetected) {
-                        stringResource(R.string.tt_status_ok, sharpnessScore.toInt())
-                    } else {
-                        stringResource(R.string.tt_status_aim)
+                    text = when {
+                        brightnessScore < 42.0 -> stringResource(R.string.light_too_dark)
+                        brightnessScore > 220.0 -> stringResource(R.string.light_too_bright)
+                        poseDetected -> stringResource(R.string.tt_status_ok, sharpnessScore.toInt())
+                        else -> stringResource(R.string.tt_status_aim)
                     },
-                    color = Color.White,
+                    color = if (brightnessScore < 42.0 || brightnessScore > 220.0) Color(0xFFFFB74D) else Color.White,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )

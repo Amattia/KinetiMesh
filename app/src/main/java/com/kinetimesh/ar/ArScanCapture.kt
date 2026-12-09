@@ -75,6 +75,11 @@ class ScanDatasetWriter(
         val grayFile = File(scanDir, String.format(Locale.US, "frame_%04d.gray", idx))
         FileOutputStream(grayFile).use { it.write(outLuma) }
 
+        // Save compact 160x120 RGB map for colored .3mf export (~57 KB/frame)
+        if (cameraImage.planes.size >= 3) {
+            saveCompactRgbFromImage(cameraImage, idx)
+        }
+
         var depthW = 0
         var depthH = 0
         if (depthImage != null) {
@@ -180,5 +185,64 @@ class ScanDatasetWriter(
             String.format(Locale.US, "base_plane_y %.6f", basePlaneY)
         )
         File(scanDir, "scan_meta.txt").writeText((header + metaLines).joinToString("\n"))
+    }
+
+    private fun saveCompactRgbFromImage(img: Image, idx: Int) {
+        runCatching {
+            val yP = img.planes[0]; val uP = img.planes[1]; val vP = img.planes[2]
+            val srcW = img.width; val srcH = img.height
+            val dstW = 160; val dstH = (160f * srcH / srcW).toInt().coerceAtLeast(1)
+            val rgb = ByteArray(dstW * dstH * 3)
+            val yBuf = yP.buffer.duplicate(); val uBuf = uP.buffer.duplicate(); val vBuf = vP.buffer.duplicate()
+            var out = 0
+            for (y in 0 until dstH) {
+                val sy = (y * srcH) / dstH
+                val uvY = sy / 2
+                for (x in 0 until dstW) {
+                    val sx = (x * srcW) / dstW
+                    val uvX = sx / 2
+                    val yv = (yBuf.get(sy * yP.rowStride + sx * yP.pixelStride).toInt() and 0xFF) - 16
+                    val uv = (uBuf.get(uvY * uP.rowStride + uvX * uP.pixelStride).toInt() and 0xFF) - 128
+                    val vv = (vBuf.get(uvY * vP.rowStride + uvX * vP.pixelStride).toInt() and 0xFF) - 128
+                    val r = (1.164f * yv + 1.596f * vv).toInt().coerceIn(0, 255)
+                    val g = (1.164f * yv - 0.813f * vv - 0.391f * uv).toInt().coerceIn(0, 255)
+                    val b = (1.164f * yv + 2.018f * uv).toInt().coerceIn(0, 255)
+                    rgb[out++] = r.toByte(); rgb[out++] = g.toByte(); rgb[out++] = b.toByte()
+                }
+            }
+            val rgbFile = File(scanDir, String.format(Locale.US, "frame_%04d.rgb", idx))
+            FileOutputStream(rgbFile).use { it.write(byteArrayOf((dstW shr 8).toByte(), dstW.toByte(), (dstH shr 8).toByte(), dstH.toByte()) + rgb) }
+        }
+    }
+
+    fun saveCompactRgbFromPlanes(
+        yBuf: ByteBuffer, yStride: Int, yPixStride: Int,
+        uBuf: ByteBuffer, uStride: Int, uPixStride: Int,
+        vBuf: ByteBuffer, vStride: Int, vPixStride: Int,
+        srcW: Int, srcH: Int, idx: Int
+    ) {
+        runCatching {
+            val dstW = 160; val dstH = (160f * srcH / srcW).toInt().coerceAtLeast(1)
+            val rgb = ByteArray(dstW * dstH * 3)
+            val yb = yBuf.duplicate(); val ub = uBuf.duplicate(); val vb = vBuf.duplicate()
+            var out = 0
+            for (y in 0 until dstH) {
+                val sy = (y * srcH) / dstH
+                val uvY = sy / 2
+                for (x in 0 until dstW) {
+                    val sx = (x * srcW) / dstW
+                    val uvX = sx / 2
+                    val yv = (yb.get(sy * yStride + sx * yPixStride).toInt() and 0xFF) - 16
+                    val uv = (ub.get(uvY * uStride + uvX * uPixStride).toInt() and 0xFF) - 128
+                    val vv = (vb.get(uvY * vStride + uvX * vPixStride).toInt() and 0xFF) - 128
+                    val r = (1.164f * yv + 1.596f * vv).toInt().coerceIn(0, 255)
+                    val g = (1.164f * yv - 0.813f * vv - 0.391f * uv).toInt().coerceIn(0, 255)
+                    val b = (1.164f * yv + 2.018f * uv).toInt().coerceIn(0, 255)
+                    rgb[out++] = r.toByte(); rgb[out++] = g.toByte(); rgb[out++] = b.toByte()
+                }
+            }
+            val rgbFile = File(scanDir, String.format(Locale.US, "frame_%04d.rgb", idx))
+            FileOutputStream(rgbFile).use { it.write(byteArrayOf((dstW shr 8).toByte(), dstW.toByte(), (dstH shr 8).toByte(), dstH.toByte()) + rgb) }
+        }
     }
 }

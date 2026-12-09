@@ -18,6 +18,13 @@ object NativeScanner {
         rowStride: Int
     ): Double
 
+    external fun nativeComputeBrightness(
+        lumaBuffer: ByteBuffer,
+        width: Int,
+        height: Int,
+        rowStride: Int
+    ): Double
+
     external fun nativeIsVulkanSupported(): Boolean
 
     external fun nativeEstimateTurntablePose(
@@ -54,5 +61,11 @@ object NativeScanner {
         stlAPath: String,
         stlBPath: String,
         outputStlPath: String
+    ): String
+
+    external fun nativeHollowStl(
+        inputStlPath: String,
+        outputStlPath: String,
+        wallThicknessMm: Float
     ): String
 }

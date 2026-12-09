@@ -111,4 +111,16 @@
     <string name="mat_pdf_sub">Imprimez en A4 à 100% (sans mise à l\'échelle) et placez l\'objet au centre</string>
     <string name="mat_pdf_scale">Vérification échelle : 50 mm</string>
     <string name="mat_share_title">Imprimer / Enregistrer Tapis A4</string>
+
+    <string name="light_too_dark">Trop sombre — ajoutez de la lumière</string>
+    <string name="light_too_bright">Trop lumineux — réduisez les reflets</string>
+    <string name="tt_ae_lock_cd">Verrouiller l\'exposition</string>
+    <string name="caliper_cd">Pied à coulisse 3D</string>
+    <string name="caliper_pick_1">Touchez le 1er point sur le modèle</string>
+    <string name="caliper_pick_2">Touchez le 2e point sur le modèle</string>
+    <string name="caliper_dist">Distance : %1$.1f mm</string>
+    <string name="printer_fits_ok">Tient dans le volume</string>
+    <string name="printer_fits_warn">Dépasse le volume d\'impression !</string>
+    <string name="sla_wall_mm">Paroi : %1$.1f mm</string>
+    <string name="sla_hollow_btn">Évider (SLA)</string>
 </resources>

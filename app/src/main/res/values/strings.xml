@@ -121,4 +121,17 @@
     <string name="mat_pdf_sub">Print on A4 at 100% scale (no fit-to-page) and place the object in the center</string>
     <string name="mat_pdf_scale">Scale check: 50 mm</string>
     <string name="mat_share_title">Print / Save A4 Mat</string>
+
+    <!-- Lighting, AE Lock, Caliper, Printer Volume & SLA Hollowing -->
+    <string name="light_too_dark">Too dark — add more light</string>
+    <string name="light_too_bright">Too bright — reduce glare</string>
+    <string name="tt_ae_lock_cd">Lock Exposure</string>
+    <string name="caliper_cd">3D Caliper</string>
+    <string name="caliper_pick_1">Tap 1st point on model</string>
+    <string name="caliper_pick_2">Tap 2nd point on model</string>
+    <string name="caliper_dist">Distance: %1$.1f mm</string>
+    <string name="printer_fits_ok">Fits build volume</string>
+    <string name="printer_fits_warn">Exceeds build volume!</string>
+    <string name="sla_wall_mm">Wall: %1$.1f mm</string>
+    <string name="sla_hollow_btn">Hollow (SLA)</string>
 </resources>

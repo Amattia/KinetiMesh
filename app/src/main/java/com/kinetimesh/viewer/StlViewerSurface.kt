@@ -16,6 +16,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 class StlMeshData(
     val vertexCount: Int,
@@ -27,6 +28,51 @@ class StlMeshData(
     val sizeY: Float,
     val sizeZ: Float
 ) {
+    /**
+     * Möller–Trumbore ray-triangle intersection in local STL millimeter coordinates.
+     */
+    fun raycastClosestPoint(origin: FloatArray, dir: FloatArray): FloatArray? {
+        val v = vertices.duplicate()
+        v.position(0)
+        val numTris = vertexCount / 3
+        var bestT = Float.MAX_VALUE
+        var hit: FloatArray? = null
+        val eps = 1e-5f
+
+        for (i in 0 until numTris) {
+            val v0x = v.get(); val v0y = v.get(); val v0z = v.get()
+            val v1x = v.get(); val v1y = v.get(); val v1z = v.get()
+            val v2x = v.get(); val v2y = v.get(); val v2z = v.get()
+
+            val e1x = v1x - v0x; val e1y = v1y - v0y; val e1z = v1z - v0z
+            val e2x = v2x - v0x; val e2y = v2y - v0y; val e2z = v2z - v0z
+
+            val hx = dir[1] * e2z - dir[2] * e2y
+            val hy = dir[2] * e2x - dir[0] * e2z
+            val hz = dir[0] * e2y - dir[1] * e2x
+            val a = e1x * hx + e1y * hy + e1z * hz
+            if (a > -eps && a < eps) continue
+
+            val f = 1f / a
+            val sx = origin[0] - v0x; val sy = origin[1] - v0y; val sz = origin[2] - v0z
+            val u = f * (sx * hx + sy * hy + sz * hz)
+            if (u < 0f || u > 1f) continue
+
+            val qx = sy * e1z - sz * e1y
+            val qy = sz * e1x - sx * e1z
+            val qz = sx * e1y - sy * e1x
+            val w = f * (dir[0] * qx + dir[1] * qy + dir[2] * qz)
+            if (w < 0f || u + w > 1f) continue
+
+            val t = f * (e2x * qx + e2y * qy + e2z * qz)
+            if (t > eps && t < bestT) {
+                bestT = t
+                hit = floatArrayOf(origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t)
+            }
+        }
+        return hit
+    }
+
     companion object {
         fun loadBinaryStl(file: File): StlMeshData? {
             if (!file.exists() || file.length() < 84) return null
@@ -63,14 +109,13 @@ class StlMeshData(
                     if (y < minY) minY = y; if (y > maxY) maxY = y
                     if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
                 }
-                // 3 edges per triangle: (v0-v1), (v1-v2), (v2-v0)
                 wBuf.put(triCoords[0]); wBuf.put(triCoords[1]); wBuf.put(triCoords[2])
                 wBuf.put(triCoords[3]); wBuf.put(triCoords[4]); wBuf.put(triCoords[5])
                 wBuf.put(triCoords[3]); wBuf.put(triCoords[4]); wBuf.put(triCoords[5])
                 wBuf.put(triCoords[6]); wBuf.put(triCoords[7]); wBuf.put(triCoords[8])
                 wBuf.put(triCoords[6]); wBuf.put(triCoords[7]); wBuf.put(triCoords[8])
                 wBuf.put(triCoords[0]); wBuf.put(triCoords[1]); wBuf.put(triCoords[2])
-                bb.short // attribute byte count
+                bb.short
             }
             vBuf.position(0)
             nBuf.position(0)
@@ -91,8 +136,11 @@ class StlMeshData(
 
 class StlSurfaceView(
     context: Context,
-    mesh: StlMeshData?,
-    private val onWireframeChange: (() -> Boolean)
+    private val mesh: StlMeshData?,
+    private val isWireframe: () -> Boolean,
+    private val getPrinterVolumeMm: () -> FloatArray?,
+    private val isCaliperActive: () -> Boolean,
+    private val onCaliperDistanceMm: (Float?, Int) -> Unit
 ) : GLSurfaceView(context) {
 
     private val renderer: StlRenderer
@@ -111,7 +159,7 @@ class StlSurfaceView(
         }
     )
 
-    private val doubleTapDetector = GestureDetector(
+    private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -121,18 +169,39 @@ class StlSurfaceView(
                 requestRender()
                 return true
             }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (isCaliperActive() && mesh != null) {
+                    val tapX = e.x
+                    val tapY = e.y
+                    queueEvent {
+                        renderer.pickCaliperPoint(tapX, tapY)
+                        requestRender()
+                    }
+                    return true
+                }
+                return false
+            }
         }
     )
 
     init {
         setEGLContextClientVersion(3)
-        renderer = StlRenderer(mesh, onWireframeChange)
+        renderer = StlRenderer(mesh, isWireframe, getPrinterVolumeMm, onCaliperDistanceMm)
         setRenderer(renderer)
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
+    fun clearCaliperPoints() {
+        queueEvent {
+            renderer.caliperPts.clear()
+            onCaliperDistanceMm(null, 0)
+            requestRender()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        doubleTapDetector.onTouchEvent(event)
+        gestureDetector.onTouchEvent(event)
         scaleDetector.onTouchEvent(event)
         if (!scaleDetector.isInProgress) {
             when (event.actionMasked) {
@@ -156,17 +225,23 @@ class StlSurfaceView(
 
     private class StlRenderer(
         private val mesh: StlMeshData?,
-        private val isWireframe: () -> Boolean
+        private val isWireframe: () -> Boolean,
+        private val getPrinterVolumeMm: () -> FloatArray?,
+        private val onCaliperDistanceMm: (Float?, Int) -> Unit
     ) : Renderer {
 
         @Volatile var yawDeg = 35f
         @Volatile var pitchDeg = 25f
         @Volatile var zoom = 1.4f
 
+        val caliperPts = ArrayList<FloatArray>(2)
+
         private var program = 0
-        private var gridProgram = 0
+        private var lineProgram = 0
         private var gridBuffer: FloatBuffer? = null
         private var gridVertexCount = 0
+        private var viewWidth = 1
+        private var viewHeight = 1
         private val projMatrix = FloatArray(16)
         private val viewMatrix = FloatArray(16)
         private val modelMatrix = FloatArray(16)
@@ -210,19 +285,21 @@ class StlSurfaceView(
 
             program = createProgram(vs, fs)
 
-            val gridVs = """
+            val lineVs = """
                 uniform mat4 u_MVP;
                 attribute vec4 a_Pos;
-                void main() { gl_Position = u_MVP * a_Pos; }
+                void main() {
+                    gl_Position = u_MVP * a_Pos;
+                    gl_PointSize = 18.0;
+                }
             """.trimIndent()
-            val gridFs = """
+            val lineFs = """
                 precision mediump float;
                 uniform vec4 u_Color;
                 void main() { gl_FragColor = u_Color; }
             """.trimIndent()
-            gridProgram = createProgram(gridVs, gridFs)
+            lineProgram = createProgram(lineVs, lineFs)
 
-            // 10 mm build-plate grid (-100 mm .. +100 mm) at Z = 0
             val lines = ArrayList<Float>()
             val halfMm = 100f
             val stepMm = 10f
@@ -242,9 +319,51 @@ class StlSurfaceView(
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+            viewWidth = max(1, width)
+            viewHeight = max(1, height)
             GLES30.glViewport(0, 0, width, height)
             val ratio = width.toFloat() / max(1, height).toFloat()
             Matrix.perspectiveM(projMatrix, 0, 45f, ratio, 0.05f, 100f)
+        }
+
+        fun pickCaliperPoint(tapX: Float, tapY: Float) {
+            if (mesh == null) return
+            val invMvp = FloatArray(16)
+            if (!Matrix.invertM(invMvp, 0, mvpMatrix, 0)) return
+
+            val ndcX = (2f * tapX / viewWidth) - 1f
+            val ndcY = 1f - (2f * tapY / viewHeight)
+
+            val nearNdc = floatArrayOf(ndcX, ndcY, -1f, 1f)
+            val farNdc = floatArrayOf(ndcX, ndcY, 1f, 1f)
+            val nearObj = FloatArray(4)
+            val farObj = FloatArray(4)
+
+            Matrix.multiplyMV(nearObj, 0, invMvp, 0, nearNdc, 0)
+            Matrix.multiplyMV(farObj, 0, invMvp, 0, farNdc, 0)
+            if (nearObj[3] == 0f || farObj[3] == 0f) return
+
+            val p0 = floatArrayOf(nearObj[0] / nearObj[3], nearObj[1] / nearObj[3], nearObj[2] / nearObj[3])
+            val p1 = floatArrayOf(farObj[0] / farObj[3], farObj[1] / farObj[3], farObj[2] / farObj[3])
+            val dx = p1[0] - p0[0]; val dy = p1[1] - p0[1]; val dz = p1[2] - p0[2]
+            val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-6f)
+            val dir = floatArrayOf(dx / len, dy / len, dz / len)
+
+            val hit = mesh.raycastClosestPoint(p0, dir) ?: return
+            if (caliperPts.size >= 2) caliperPts.clear()
+            caliperPts.add(hit)
+
+            if (caliperPts.size == 2) {
+                val a = caliperPts[0]; val b = caliperPts[1]
+                val dist = sqrt(
+                    (a[0] - b[0]) * (a[0] - b[0]) +
+                        (a[1] - b[1]) * (a[1] - b[1]) +
+                        (a[2] - b[2]) * (a[2] - b[2])
+                )
+                onCaliperDistanceMm(dist, 2)
+            } else {
+                onCaliperDistanceMm(null, 1)
+            }
         }
 
         override fun onDrawFrame(gl: GL10?) {
@@ -261,7 +380,6 @@ class StlSurfaceView(
             val eyeY = (dist * cos(pitch) * sin(yaw)).toFloat()
             val eyeZ = (dist * sin(pitch)).toFloat()
 
-            // Z-up view (matches 3D printer build plate)
             Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, 0f, 0f, 0f, 0f, 0f, 1f)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, 0f, 0f, -mesh.sizeZ * normScale * 0.5f)
@@ -270,19 +388,29 @@ class StlSurfaceView(
             Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
 
-            // Draw 10 mm build-plate grid at Z = 0
+            // 1. Build-plate grid at Z = 0
             if (gridBuffer != null && gridVertexCount > 0) {
-                GLES30.glUseProgram(gridProgram)
-                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(gridProgram, "u_MVP"), 1, false, mvpMatrix, 0)
-                GLES30.glUniform4f(GLES30.glGetUniformLocation(gridProgram, "u_Color"), 0.16f, 0.35f, 0.48f, 1.0f)
-                val gPos = GLES30.glGetAttribLocation(gridProgram, "a_Pos")
-                gridBuffer?.position(0)
-                GLES30.glEnableVertexAttribArray(gPos)
-                GLES30.glVertexAttribPointer(gPos, 3, GLES30.GL_FLOAT, false, 0, gridBuffer)
-                GLES30.glDrawArrays(GLES30.GL_LINES, 0, gridVertexCount)
-                GLES30.glDisableVertexAttribArray(gPos)
+                drawLines(gridBuffer!!, gridVertexCount, 0.16f, 0.35f, 0.48f, 1.0f)
             }
 
+            // 2. Optional Printer Volume Box
+            val vol = getPrinterVolumeMm()
+            if (vol != null && vol.size >= 3) {
+                val hx = vol[0] * 0.5f; val hy = vol[1] * 0.5f; val hz = vol[2]
+                val boxVerts = floatArrayOf(
+                    -hx,-hy,0f,  hx,-hy,0f,   hx,-hy,0f,  hx, hy,0f,   hx, hy,0f, -hx, hy,0f,  -hx, hy,0f, -hx,-hy,0f,
+                    -hx,-hy,hz,  hx,-hy,hz,   hx,-hy,hz,  hx, hy,hz,   hx, hy,hz, -hx, hy,hz,  -hx, hy,hz, -hx,-hy,hz,
+                    -hx,-hy,0f, -hx,-hy,hz,   hx,-hy,0f,  hx,-hy,hz,   hx, hy,0f,  hx, hy,hz,  -hx, hy,0f, -hx, hy,hz
+                )
+                val boxBuf = ByteBuffer.allocateDirect(boxVerts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                    put(boxVerts); position(0)
+                }
+                val fits = mesh.sizeX <= vol[0] && mesh.sizeY <= vol[1] && mesh.sizeZ <= vol[2]
+                if (fits) drawLines(boxBuf, 24, 0.0f, 0.85f, 0.45f, 1.0f)
+                else drawLines(boxBuf, 24, 1.0f, 0.35f, 0.35f, 1.0f)
+            }
+
+            // 3. Mesh
             GLES30.glUseProgram(program)
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "u_MVP"), 1, false, mvpMatrix, 0)
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "u_MV"), 1, false, mvMatrix, 0)
@@ -310,6 +438,44 @@ class StlSurfaceView(
                 GLES30.glDisableVertexAttribArray(posLoc)
                 GLES30.glDisableVertexAttribArray(normLoc)
             }
+
+            // 4. Caliper points & measurement line (drawn on top)
+            if (caliperPts.isNotEmpty()) {
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                val pts = FloatArray(caliperPts.size * 3)
+                for (i in caliperPts.indices) {
+                    pts[i * 3 + 0] = caliperPts[i][0]
+                    pts[i * 3 + 1] = caliperPts[i][1]
+                    pts[i * 3 + 2] = caliperPts[i][2]
+                }
+                val pBuf = ByteBuffer.allocateDirect(pts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                    put(pts); position(0)
+                }
+                GLES30.glUseProgram(lineProgram)
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(lineProgram, "u_MVP"), 1, false, mvpMatrix, 0)
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(lineProgram, "u_Color"), 1.0f, 0.85f, 0.15f, 1.0f)
+                val lPos = GLES30.glGetAttribLocation(lineProgram, "a_Pos")
+                GLES30.glEnableVertexAttribArray(lPos)
+                GLES30.glVertexAttribPointer(lPos, 3, GLES30.GL_FLOAT, false, 0, pBuf)
+                GLES30.glDrawArrays(GLES30.GL_POINTS, 0, caliperPts.size)
+                if (caliperPts.size == 2) {
+                    GLES30.glDrawArrays(GLES30.GL_LINES, 0, 2)
+                }
+                GLES30.glDisableVertexAttribArray(lPos)
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            }
+        }
+
+        private fun drawLines(buf: FloatBuffer, count: Int, r: Float, g: Float, b: Float, a: Float) {
+            GLES30.glUseProgram(lineProgram)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(lineProgram, "u_MVP"), 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(lineProgram, "u_Color"), r, g, b, a)
+            val gPos = GLES30.glGetAttribLocation(lineProgram, "a_Pos")
+            buf.position(0)
+            GLES30.glEnableVertexAttribArray(gPos)
+            GLES30.glVertexAttribPointer(gPos, 3, GLES30.GL_FLOAT, false, 0, buf)
+            GLES30.glDrawArrays(GLES30.GL_LINES, 0, count)
+            GLES30.glDisableVertexAttribArray(gPos)
         }
 
         private fun createProgram(vs: String, fs: String): Int {

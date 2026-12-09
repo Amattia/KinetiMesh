@@ -65,4 +65,14 @@ PrintPrepReport editExistingStl(
     float decimateCellMm
 );
 
+/**
+ * Hollows a watertight STL mesh for SLA/MSLA resin printing with the given
+ * wall thickness (mm) and a 4 mm bottom drain hole at Z = 0.
+ */
+PrintPrepReport hollowStlForResin(
+    const std::string& inputPath,
+    const std::string& outputPath,
+    float wallThicknessMm
+);
+
 } // namespace s3d

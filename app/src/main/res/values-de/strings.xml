@@ -111,4 +111,16 @@
     <string name="mat_pdf_sub">Auf A4 in 100% drucken (ohne Anpassung) und Objekt mittig platzieren</string>
     <string name="mat_pdf_scale">Maßstabskontrolle: 50 mm</string>
     <string name="mat_share_title">A4-Matte drucken / speichern</string>
+
+    <string name="light_too_dark">Zu dunkel — mehr Licht hinzufügen</string>
+    <string name="light_too_bright">Zu hell — Reflexionen reduzieren</string>
+    <string name="tt_ae_lock_cd">Belichtung sperren</string>
+    <string name="caliper_cd">3D-Messschieber</string>
+    <string name="caliper_pick_1">1. Punkt auf dem Modell antippen</string>
+    <string name="caliper_pick_2">2. Punkt auf dem Modell antippen</string>
+    <string name="caliper_dist">Abstand: %1$.1f mm</string>
+    <string name="printer_fits_ok">Passt ins Bauvolumen</string>
+    <string name="printer_fits_warn">Überschreitet Bauvolumen!</string>
+    <string name="sla_wall_mm">Wand: %1$.1f mm</string>
+    <string name="sla_hollow_btn">Aushöhlen (SLA)</string>
 </resources>

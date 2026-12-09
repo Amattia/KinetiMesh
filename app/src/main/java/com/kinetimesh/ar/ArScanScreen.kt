@@ -57,6 +57,7 @@ fun ArScanScreen(
 
     var capturedCount by remember { mutableIntStateOf(0) }
     var sharpnessScore by remember { mutableDoubleStateOf(0.0) }
+    var brightnessScore by remember { mutableDoubleStateOf(128.0) }
     var autoCapture by remember { mutableStateOf(true) }
     var objectRadiusM by remember { mutableFloatStateOf(0.16f) }
     var qualityMode by remember { mutableIntStateOf(1) } // 0=Fast, 1=High, 2=Ultra
@@ -145,9 +146,10 @@ fun ArScanScreen(
                             getAutoCapture = { autoCapture },
                             consumeManualTrigger = { manualCaptureRequested.getAndSet(false) },
                             consumeLockCenterTrigger = { lockCenterRequested.getAndSet(false) },
-                            onFrameEvaluated = { sharpness, status, locked, planeY, curWriter, count ->
+                            onFrameEvaluated = { sharpness, brightness, status, locked, planeY, curWriter, count ->
                                 mainHandler.post {
                                     sharpnessScore = sharpness
+                                    brightnessScore = brightness
                                     trackingStatus = status
                                     hasTargetLocked = locked
                                     basePlaneY = planeY
@@ -236,8 +238,12 @@ fun ArScanScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = trackingStatus,
-                    color = Color.White,
+                    text = when {
+                        brightnessScore < 42.0 -> stringResource(R.string.light_too_dark)
+                        brightnessScore > 220.0 -> stringResource(R.string.light_too_bright)
+                        else -> trackingStatus
+                    },
+                    color = if (brightnessScore < 42.0 || brightnessScore > 220.0) Color(0xFFFFB74D) else Color.White,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )
@@ -374,6 +380,7 @@ private class ArCameraGlRenderer(
     private val consumeLockCenterTrigger: () -> Boolean,
     private val onFrameEvaluated: (
         sharpness: Double,
+        brightness: Double,
         status: String,
         locked: Boolean,
         planeY: Float,
@@ -469,7 +476,7 @@ private class ArCameraGlRenderer(
 
         val cam = frame.camera
         if (cam.trackingState != TrackingState.TRACKING) {
-            onFrameEvaluated(0.0, context.getString(R.string.ar_status_init), objectCenter != null, basePlaneY, writer, writer?.frameCount ?: 0)
+            onFrameEvaluated(0.0, 128.0, context.getString(R.string.ar_status_init), objectCenter != null, basePlaneY, writer, writer?.frameCount ?: 0)
             return
         }
 
@@ -496,9 +503,16 @@ private class ArCameraGlRenderer(
         // Evaluate sharpness & capture
         val camImage = runCatching { frame.acquireCameraImage() }.getOrNull()
         var sharpness = 0.0
+        var brightness = 128.0
         if (camImage != null) {
             val yPlane = camImage.planes[0]
             sharpness = NativeScanner.nativeComputeSharpness(
+                yPlane.buffer,
+                camImage.width,
+                camImage.height,
+                yPlane.rowStride
+            )
+            brightness = NativeScanner.nativeComputeBrightness(
                 yPlane.buffer,
                 camImage.width,
                 camImage.height,
@@ -544,7 +558,7 @@ private class ArCameraGlRenderer(
             lastReportedCount = curCount
             lastReportedLocked = curLocked
             lastUiDispatchMs = nowMs
-            onFrameEvaluated(sharpness, status, curLocked, basePlaneY, writer, curCount)
+            onFrameEvaluated(sharpness, brightness, status, curLocked, basePlaneY, writer, curCount)
         }
     }
 

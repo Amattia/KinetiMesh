@@ -41,4 +41,20 @@ double computeSharpnessScore(const uint8_t* luma, int width, int height, int row
     return var;
 }
 
+double computeMeanBrightness(const uint8_t* luma, int width, int height, int rowStride) {
+    if (!luma || width < 16 || height < 16) return 128.0;
+    int x0 = width / 6, x1 = width - x0;
+    int y0 = height / 6, y1 = height - y0;
+    double sum = 0.0;
+    long count = 0;
+    for (int y = y0; y < y1; y += 4) {
+        const uint8_t* row = luma + y * rowStride;
+        for (int x = x0; x < x1; x += 4) {
+            sum += static_cast<double>(row[x]);
+            ++count;
+        }
+    }
+    return count > 0 ? (sum / static_cast<double>(count)) : 128.0;
+}
+
 } // namespace s3d

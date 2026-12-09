@@ -3,12 +3,15 @@ package com.kinetimesh.viewer
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,7 +34,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
+
+private data class PrinterProfile(
+    val name: String,
+    val volumeMm: FloatArray?
+)
 
 @Composable
 fun StlPreviewScreen(
@@ -42,8 +49,21 @@ fun StlPreviewScreen(
     val scope = rememberCoroutineScope()
     var wireframe by remember { mutableStateOf(false) }
     var showEditPanel by remember { mutableStateOf(false) }
+    var caliperActive by remember { mutableStateOf(false) }
+    var caliperDistMm by remember { mutableStateOf<Float?>(null) }
+    var caliperPointCount by remember { mutableIntStateOf(0) }
     var isEditing by remember { mutableStateOf(false) }
     var surfaceViewRef by remember { mutableStateOf<StlSurfaceView?>(null) }
+
+    val profiles = remember {
+        listOf(
+            PrinterProfile("Off", null),
+            PrinterProfile("Bambu A1/P1S (256³)", floatArrayOf(256f, 256f, 256f)),
+            PrinterProfile("Prusa MK4 (250×210×220)", floatArrayOf(250f, 210f, 220f)),
+            PrinterProfile("Ender 3 (220×220×250)", floatArrayOf(220f, 220f, 250f))
+        )
+    }
+    var selectedProfileIdx by remember { mutableIntStateOf(0) }
 
     var currentScan by remember(scan) { mutableStateOf(scan) }
     val stlFile = currentScan.stlPath?.let { File(it) }
@@ -54,6 +74,7 @@ fun StlPreviewScreen(
     var scaleSlider by remember { mutableFloatStateOf(1.0f) }
     var trimBottomMm by remember { mutableFloatStateOf(0.0f) }
     var decimateCellMm by remember { mutableFloatStateOf(0.0f) }
+    var hollowWallMm by remember { mutableFloatStateOf(2.5f) }
 
     LaunchedEffect(stlFile, reloadKey) {
         if (stlFile != null && stlFile.exists()) {
@@ -80,7 +101,17 @@ fun StlPreviewScreen(
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            StlSurfaceView(ctx, loadedMesh) { wireframe }.also { surfaceViewRef = it }
+                            StlSurfaceView(
+                                context = ctx,
+                                mesh = loadedMesh,
+                                isWireframe = { wireframe },
+                                getPrinterVolumeMm = { profiles[selectedProfileIdx].volumeMm },
+                                isCaliperActive = { caliperActive },
+                                onCaliperDistanceMm = { d, cnt ->
+                                    caliperDistMm = d
+                                    caliperPointCount = cnt
+                                }
+                            ).also { surfaceViewRef = it }
                         }
                     )
                 }
@@ -108,7 +139,37 @@ fun StlPreviewScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
 
+            if (caliperActive) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(
+                        text = when {
+                            caliperDistMm != null -> stringResource(R.string.caliper_dist, caliperDistMm!!)
+                            caliperPointCount == 1 -> stringResource(R.string.caliper_pick_2)
+                            else -> stringResource(R.string.caliper_pick_1)
+                        },
+                        color = Color(0xFFFFD54F),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton(
+                    onClick = {
+                        caliperActive = !caliperActive
+                        if (!caliperActive) surfaceViewRef?.clearCaliperPoints()
+                    }
+                ) {
+                    Icon(
+                        Icons.Default.Straighten,
+                        contentDescription = stringResource(R.string.caliper_cd),
+                        tint = if (caliperActive) Color(0xFFFFD54F) else Color.White
+                    )
+                }
                 FilledTonalIconButton(onClick = { showEditPanel = !showEditPanel }) {
                     Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.stl_edit_cd))
                 }
@@ -123,7 +184,7 @@ fun StlPreviewScreen(
             }
         }
 
-        // Bottom Print Specs, Pre-Print Editor & Export Sheet
+        // Bottom Print Specs, Printer Volume, Pre-Print Editor & Export Sheet
         Surface(
             modifier = Modifier
                 .widthIn(max = 540.dp)
@@ -141,7 +202,7 @@ fun StlPreviewScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = stringResource(
                         R.string.stl_dims,
@@ -150,8 +211,19 @@ fun StlPreviewScreen(
                     color = Color(0xFFB0BEC5),
                     style = MaterialTheme.typography.bodySmall
                 )
+
+                val vol = profiles[selectedProfileIdx].volumeMm
+                val fitsVolume = vol == null || (
+                    currentScan.sizeXmm <= vol[0] &&
+                        currentScan.sizeYmm <= vol[1] &&
+                        currentScan.sizeZmm <= vol[2]
+                    )
+
                 Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     AssistChip(
                         onClick = {},
                         label = {
@@ -162,32 +234,53 @@ fun StlPreviewScreen(
                             )
                         }
                     )
+                    if (vol != null) {
+                        AssistChip(
+                            onClick = {},
+                            label = {
+                                Text(
+                                    stringResource(if (fitsVolume) R.string.printer_fits_ok else R.string.printer_fits_warn),
+                                    color = if (fitsVolume) Scan3DColors.EmeraldOk else Color(0xFFFF5252)
+                                )
+                            }
+                        )
+                    }
+                }
+
+                // Printer Profile Selector
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    profiles.forEachIndexed { idx, prof ->
+                        FilterChip(
+                            selected = selectedProfileIdx == idx,
+                            onClick = {
+                                selectedProfileIdx = idx
+                                surfaceViewRef?.requestRender()
+                            },
+                            label = { Text(prof.name, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
                 }
 
                 AnimatedVisibility(visible = showEditPanel) {
-                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
                         HorizontalDivider(color = Scan3DColors.BorderSubtle)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             stringResource(R.string.stl_scale, scaleSlider),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium
                         )
-                        Slider(
-                            value = scaleSlider,
-                            onValueChange = { scaleSlider = it },
-                            valueRange = 0.5f..2.0f
-                        )
+                        Slider(value = scaleSlider, onValueChange = { scaleSlider = it }, valueRange = 0.5f..2.0f)
                         Text(
                             stringResource(R.string.stl_trim, trimBottomMm),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium
                         )
-                        Slider(
-                            value = trimBottomMm,
-                            onValueChange = { trimBottomMm = it },
-                            valueRange = 0f..15f
-                        )
+                        Slider(value = trimBottomMm, onValueChange = { trimBottomMm = it }, valueRange = 0f..15f)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -205,7 +298,6 @@ fun StlPreviewScreen(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
                         FilledTonalButton(
                             onClick = {
                                 if (stlFile != null && stlFile.exists()) {
@@ -236,9 +328,7 @@ fun StlPreviewScreen(
                                                 isWatertight = rep.isWatertight,
                                                 isManifold = rep.isManifold
                                             )
-                                            scaleSlider = 1.0f
-                                            trimBottomMm = 0f
-                                            decimateCellMm = 0f
+                                            scaleSlider = 1.0f; trimBottomMm = 0f; decimateCellMm = 0f
                                             reloadKey++
                                         }
                                         isEditing = false
@@ -249,10 +339,65 @@ fun StlPreviewScreen(
                         ) {
                             Text(stringResource(R.string.stl_apply_edit))
                         }
+
+                        Spacer(Modifier.height(6.dp))
+                        // SLA Resin Hollowing
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.sla_wall_mm, hollowWallMm),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Slider(
+                                value = hollowWallMm,
+                                onValueChange = { hollowWallMm = it },
+                                valueRange = 1.5f..5.0f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    if (stlFile != null && stlFile.exists()) {
+                                        isEditing = true
+                                        scope.launch {
+                                            val reportJson = withContext(Dispatchers.Default) {
+                                                NativeScanner.nativeHollowStl(
+                                                    stlFile.absolutePath,
+                                                    stlFile.absolutePath,
+                                                    hollowWallMm
+                                                )
+                                            }
+                                            val rep = ReconstructionReport.fromJson(reportJson)
+                                            if (rep.success) {
+                                                val parentDir = stlFile.parentFile
+                                                if (parentDir != null) {
+                                                    ScanRepository(context.filesDir).saveScanInfo(
+                                                        parentDir, currentScan.name, currentScan.frameCount, rep
+                                                    )
+                                                }
+                                                currentScan = currentScan.copy(
+                                                    sizeXmm = rep.sizeXmm,
+                                                    sizeYmm = rep.sizeYmm,
+                                                    sizeZmm = rep.sizeZmm,
+                                                    triangleCount = rep.triangleCount,
+                                                    isWatertight = rep.isWatertight,
+                                                    isManifold = rep.isManifold
+                                                )
+                                                reloadKey++
+                                            }
+                                            isEditing = false
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.sla_hollow_btn))
+                            }
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)

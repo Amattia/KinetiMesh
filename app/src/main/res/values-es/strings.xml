@@ -111,4 +111,16 @@
     <string name="mat_pdf_sub">Imprime en A4 al 100% (sin ajustar página) y coloca el objeto en el centro</string>
     <string name="mat_pdf_scale">Control de escala: 50 mm</string>
     <string name="mat_share_title">Imprimir / Guardar Plantilla A4</string>
+
+    <string name="light_too_dark">Muy oscuro — añade más luz</string>
+    <string name="light_too_bright">Muy brillante — reduce los reflejos</string>
+    <string name="tt_ae_lock_cd">Bloquear exposición</string>
+    <string name="caliper_cd">Calibre 3D</string>
+    <string name="caliper_pick_1">Toca el 1.er punto en el modelo</string>
+    <string name="caliper_pick_2">Toca el 2.º punto en el modelo</string>
+    <string name="caliper_dist">Distancia: %1$.1f mm</string>
+    <string name="printer_fits_ok">Cabe en el volumen</string>
+    <string name="printer_fits_warn">¡Supera el volumen de impresión!</string>
+    <string name="sla_wall_mm">Pared: %1$.1f mm</string>
+    <string name="sla_hollow_btn">Vaciar (SLA)</string>
 </resources>
