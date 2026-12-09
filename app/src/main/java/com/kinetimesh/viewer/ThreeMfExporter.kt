@@ -100,9 +100,9 @@ object ThreeMfExporter {
             if (u in 1 until f.w - 1 && v in 1 until f.h - 1 && cz < bestZ) {
                 bestZ = cz
                 val off = (v * f.w + u) * 3
-                bestR = f.rgb[off].toInt() and 0xFF
-                bestG = f.rgb[off + 1].toInt() and 0xFF
-                bestB = f.rgb[off + 2].toInt() and 0xFF
+                bestR = (f.rgb[off].toInt() and 0xF8)
+                bestG = (f.rgb[off + 1].toInt() and 0xF8)
+                bestB = (f.rgb[off + 2].toInt() and 0xF8)
             }
         }
         return String.format(Locale.US, "#%02X%02X%02XFF", bestR, bestG, bestB)

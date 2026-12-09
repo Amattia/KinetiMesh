@@ -123,4 +123,7 @@
     <string name="printer_fits_warn">Überschreitet Bauvolumen!</string>
     <string name="sla_wall_mm">Wand: %1$.1f mm</string>
     <string name="sla_hollow_btn">Aushöhlen (SLA)</string>
+    <string name="custom_printer_title">Benutzerdefiniertes Bauvolumen</string>
+    <string name="stl_restore_orig">Originalmodell wiederherstellen</string>
+    <string name="stl_share_obj_title">OBJ-Mesh exportieren</string>
 </resources>

@@ -123,4 +123,7 @@
     <string name="printer_fits_warn">Dépasse le volume d\'impression !</string>
     <string name="sla_wall_mm">Paroi : %1$.1f mm</string>
     <string name="sla_hollow_btn">Évider (SLA)</string>
+    <string name="custom_printer_title">Volume d\'impression personnalisé</string>
+    <string name="stl_restore_orig">Restaurer le modèle original</string>
+    <string name="stl_share_obj_title">Exporter le maillage OBJ</string>
 </resources>

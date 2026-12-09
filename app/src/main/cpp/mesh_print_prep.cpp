@@ -616,6 +616,8 @@ PrintPrepReport hollowStlForResin(
     TriangleMesh hollowed = extractMarchingCubesFromField(field, nullptr, D, origin, voxelSize);
     if (hollowed.faces.empty()) return rep;
 
+    taubinSmooth(hollowed, 2);
+
     BoundingBox bbOut;
     for (const auto& v : hollowed.vertices) bbOut.expand(v);
     Vec3 cOut = bbOut.center();

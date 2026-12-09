@@ -4,6 +4,8 @@ import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.os.Handler
+import android.os.Looper
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -240,6 +242,11 @@ class StlSurfaceView(
         private var lineProgram = 0
         private var gridBuffer: FloatBuffer? = null
         private var gridVertexCount = 0
+        private var cachedBoxBuffer: FloatBuffer? = null
+        private var cachedBoxDims = floatArrayOf(-1f, -1f, -1f)
+        private val caliperBuffer: FloatBuffer =
+            ByteBuffer.allocateDirect(2 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        private val mainHandler = Handler(Looper.getMainLooper())
         private var viewWidth = 1
         private var viewHeight = 1
         private val projMatrix = FloatArray(16)
@@ -360,9 +367,9 @@ class StlSurfaceView(
                         (a[1] - b[1]) * (a[1] - b[1]) +
                         (a[2] - b[2]) * (a[2] - b[2])
                 )
-                onCaliperDistanceMm(dist, 2)
+                mainHandler.post { onCaliperDistanceMm(dist, 2) }
             } else {
-                onCaliperDistanceMm(null, 1)
+                mainHandler.post { onCaliperDistanceMm(null, 1) }
             }
         }
 
@@ -393,21 +400,28 @@ class StlSurfaceView(
                 drawLines(gridBuffer!!, gridVertexCount, 0.16f, 0.35f, 0.48f, 1.0f)
             }
 
-            // 2. Optional Printer Volume Box
+            // 2. Optional Printer Volume Box (cached FloatBuffer, zero per-frame allocation)
             val vol = getPrinterVolumeMm()
             if (vol != null && vol.size >= 3) {
-                val hx = vol[0] * 0.5f; val hy = vol[1] * 0.5f; val hz = vol[2]
-                val boxVerts = floatArrayOf(
-                    -hx,-hy,0f,  hx,-hy,0f,   hx,-hy,0f,  hx, hy,0f,   hx, hy,0f, -hx, hy,0f,  -hx, hy,0f, -hx,-hy,0f,
-                    -hx,-hy,hz,  hx,-hy,hz,   hx,-hy,hz,  hx, hy,hz,   hx, hy,hz, -hx, hy,hz,  -hx, hy,hz, -hx,-hy,hz,
-                    -hx,-hy,0f, -hx,-hy,hz,   hx,-hy,0f,  hx,-hy,hz,   hx, hy,0f,  hx, hy,hz,  -hx, hy,0f, -hx, hy,hz
-                )
-                val boxBuf = ByteBuffer.allocateDirect(boxVerts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-                    put(boxVerts); position(0)
+                if (cachedBoxBuffer == null ||
+                    cachedBoxDims[0] != vol[0] ||
+                    cachedBoxDims[1] != vol[1] ||
+                    cachedBoxDims[2] != vol[2]
+                ) {
+                    cachedBoxDims[0] = vol[0]; cachedBoxDims[1] = vol[1]; cachedBoxDims[2] = vol[2]
+                    val hx = vol[0] * 0.5f; val hy = vol[1] * 0.5f; val hz = vol[2]
+                    val boxVerts = floatArrayOf(
+                        -hx,-hy,0f,  hx,-hy,0f,   hx,-hy,0f,  hx, hy,0f,   hx, hy,0f, -hx, hy,0f,  -hx, hy,0f, -hx,-hy,0f,
+                        -hx,-hy,hz,  hx,-hy,hz,   hx,-hy,hz,  hx, hy,hz,   hx, hy,hz, -hx, hy,hz,  -hx, hy,hz, -hx,-hy,hz,
+                        -hx,-hy,0f, -hx,-hy,hz,   hx,-hy,0f,  hx,-hy,hz,   hx, hy,0f,  hx, hy,hz,  -hx, hy,0f, -hx, hy,hz
+                    )
+                    cachedBoxBuffer = ByteBuffer.allocateDirect(boxVerts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                        put(boxVerts); position(0)
+                    }
                 }
                 val fits = mesh.sizeX <= vol[0] && mesh.sizeY <= vol[1] && mesh.sizeZ <= vol[2]
-                if (fits) drawLines(boxBuf, 24, 0.0f, 0.85f, 0.45f, 1.0f)
-                else drawLines(boxBuf, 24, 1.0f, 0.35f, 0.35f, 1.0f)
+                if (fits) drawLines(cachedBoxBuffer!!, 24, 0.0f, 0.85f, 0.45f, 1.0f)
+                else drawLines(cachedBoxBuffer!!, 24, 1.0f, 0.35f, 0.35f, 1.0f)
             }
 
             // 3. Mesh
@@ -439,24 +453,20 @@ class StlSurfaceView(
                 GLES30.glDisableVertexAttribArray(normLoc)
             }
 
-            // 4. Caliper points & measurement line (drawn on top)
+            // 4. Caliper points & measurement line (reusing pre-allocated buffer)
             if (caliperPts.isNotEmpty()) {
                 GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-                val pts = FloatArray(caliperPts.size * 3)
-                for (i in caliperPts.indices) {
-                    pts[i * 3 + 0] = caliperPts[i][0]
-                    pts[i * 3 + 1] = caliperPts[i][1]
-                    pts[i * 3 + 2] = caliperPts[i][2]
+                caliperBuffer.clear()
+                for (pt in caliperPts) {
+                    caliperBuffer.put(pt[0]); caliperBuffer.put(pt[1]); caliperBuffer.put(pt[2])
                 }
-                val pBuf = ByteBuffer.allocateDirect(pts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-                    put(pts); position(0)
-                }
+                caliperBuffer.position(0)
                 GLES30.glUseProgram(lineProgram)
                 GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(lineProgram, "u_MVP"), 1, false, mvpMatrix, 0)
                 GLES30.glUniform4f(GLES30.glGetUniformLocation(lineProgram, "u_Color"), 1.0f, 0.85f, 0.15f, 1.0f)
                 val lPos = GLES30.glGetAttribLocation(lineProgram, "a_Pos")
                 GLES30.glEnableVertexAttribArray(lPos)
-                GLES30.glVertexAttribPointer(lPos, 3, GLES30.GL_FLOAT, false, 0, pBuf)
+                GLES30.glVertexAttribPointer(lPos, 3, GLES30.GL_FLOAT, false, 0, caliperBuffer)
                 GLES30.glDrawArrays(GLES30.GL_POINTS, 0, caliperPts.size)
                 if (caliperPts.size == 2) {
                     GLES30.glDrawArrays(GLES30.GL_LINES, 0, 2)

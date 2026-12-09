@@ -2,6 +2,8 @@
 #include <cmath>
 #include <vector>
 #include <algorithm>
+#include <thread>
+#include <atomic>
 
 namespace s3d {
 
@@ -176,19 +178,31 @@ PoseRefineStats refineCameraPoses(
     int N = static_cast<int>(dataset.frames.size());
     if (N < 2) return stats;
 
-    // 1. Detect corners on all frames (streaming load/unload)
+    // 1. Multi-threaded corner detection on all frames (disjoint frame indices)
     std::vector<std::vector<Keypoint>> allCorners(N);
-    for (int i = 0; i < N; ++i) {
-        if (dataset.frames[i].loadLuma()) {
-            allCorners[i] = detectGridCorners(
-                dataset.frames[i].luma.data(),
-                dataset.frames[i].intrinsics.width,
-                dataset.frames[i].intrinsics.height
-            );
-            dataset.frames[i].unloadLuma();
-        }
-        if (progressCb) progressCb(0.25f * (i + 1) / static_cast<float>(N));
+    {
+        int numThreads = std::min(4, std::max(1, static_cast<int>(std::thread::hardware_concurrency())));
+        std::atomic<int> nextFrame{0};
+        auto cornerWorker = [&]() {
+            while (true) {
+                int i = nextFrame.fetch_add(1);
+                if (i >= N) break;
+                if (dataset.frames[i].loadLuma()) {
+                    allCorners[i] = detectGridCorners(
+                        dataset.frames[i].luma.data(),
+                        dataset.frames[i].intrinsics.width,
+                        dataset.frames[i].intrinsics.height
+                    );
+                    dataset.frames[i].unloadLuma();
+                }
+            }
+        };
+        std::vector<std::thread> pool;
+        pool.reserve(numThreads);
+        for (int t = 0; t < numThreads; ++t) pool.emplace_back(cornerWorker);
+        for (auto& th : pool) th.join();
     }
+    if (progressCb) progressCb(0.25f);
 
     // 2. Match consecutive pairs (i, i+1) and (i, i+2) using guided epipolar search
     std::vector<MatchObs> matches;

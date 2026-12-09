@@ -134,4 +134,7 @@
     <string name="printer_fits_warn">Exceeds build volume!</string>
     <string name="sla_wall_mm">Wall: %1$.1f mm</string>
     <string name="sla_hollow_btn">Hollow (SLA)</string>
+    <string name="custom_printer_title">Custom Printer Volume</string>
+    <string name="stl_restore_orig">Restore Original Model</string>
+    <string name="stl_share_obj_title">Export OBJ Mesh</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.kinetimesh.viewer
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -7,9 +8,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Tune
@@ -21,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -55,18 +59,30 @@ fun StlPreviewScreen(
     var isEditing by remember { mutableStateOf(false) }
     var surfaceViewRef by remember { mutableStateOf<StlSurfaceView?>(null) }
 
-    val profiles = remember {
+    val prefs = remember { context.getSharedPreferences("kinetimesh_prefs", Context.MODE_PRIVATE) }
+    var customW by remember { mutableFloatStateOf(prefs.getFloat("custom_printer_w", 200f)) }
+    var customD by remember { mutableFloatStateOf(prefs.getFloat("custom_printer_d", 200f)) }
+    var customH by remember { mutableFloatStateOf(prefs.getFloat("custom_printer_h", 200f)) }
+    var showCustomPrinterDialog by remember { mutableStateOf(false) }
+
+    val profiles = remember(customW, customD, customH) {
         listOf(
             PrinterProfile("Off", null),
             PrinterProfile("Bambu A1/P1S (256³)", floatArrayOf(256f, 256f, 256f)),
             PrinterProfile("Prusa MK4 (250×210×220)", floatArrayOf(250f, 210f, 220f)),
-            PrinterProfile("Ender 3 (220×220×250)", floatArrayOf(220f, 220f, 250f))
+            PrinterProfile("Ender 3 (220×220×250)", floatArrayOf(220f, 220f, 250f)),
+            PrinterProfile(
+                "Custom (${customW.toInt()}×${customD.toInt()}×${customH.toInt()})",
+                floatArrayOf(customW, customD, customH)
+            )
         )
     }
     var selectedProfileIdx by remember { mutableIntStateOf(0) }
 
     var currentScan by remember(scan) { mutableStateOf(scan) }
     val stlFile = currentScan.stlPath?.let { File(it) }
+    val origBackupFile = stlFile?.parentFile?.let { File(it, "model_orig.stl") }
+    var hasOrigBackup by remember(stlFile) { mutableStateOf(origBackupFile?.exists() == true) }
     var loadedMesh by remember(stlFile) { mutableStateOf<StlMeshData?>(null) }
     var isLoading by remember(stlFile) { mutableStateOf(stlFile != null && stlFile.exists()) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -86,6 +102,62 @@ fun StlPreviewScreen(
         } else {
             isLoading = false
         }
+    }
+
+    if (showCustomPrinterDialog) {
+        var wTxt by remember { mutableStateOf(customW.toInt().toString()) }
+        var dTxt by remember { mutableStateOf(customD.toInt().toString()) }
+        var hTxt by remember { mutableStateOf(customH.toInt().toString()) }
+        AlertDialog(
+            onDismissRequest = { showCustomPrinterDialog = false },
+            title = { Text(stringResource(R.string.custom_printer_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wTxt,
+                        onValueChange = { wTxt = it },
+                        label = { Text("X (mm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = dTxt,
+                        onValueChange = { dTxt = it },
+                        label = { Text("Y (mm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = hTxt,
+                        onValueChange = { hTxt = it },
+                        label = { Text("Z (mm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nw = wTxt.toFloatOrNull()?.coerceIn(50f, 1000f) ?: customW
+                        val nd = dTxt.toFloatOrNull()?.coerceIn(50f, 1000f) ?: customD
+                        val nh = hTxt.toFloatOrNull()?.coerceIn(50f, 1000f) ?: customH
+                        customW = nw; customD = nd; customH = nh
+                        prefs.edit()
+                            .putFloat("custom_printer_w", nw)
+                            .putFloat("custom_printer_d", nd)
+                            .putFloat("custom_printer_h", nh)
+                            .apply()
+                        selectedProfileIdx = profiles.lastIndex
+                        surfaceViewRef?.requestRender()
+                        showCustomPrinterDialog = false
+                    }
+                ) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomPrinterDialog = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Scan3DColors.BgDeep)) {
@@ -257,8 +329,13 @@ fun StlPreviewScreen(
                         FilterChip(
                             selected = selectedProfileIdx == idx,
                             onClick = {
-                                selectedProfileIdx = idx
-                                surfaceViewRef?.requestRender()
+                                if (idx == profiles.lastIndex && selectedProfileIdx == idx) {
+                                    showCustomPrinterDialog = true
+                                } else {
+                                    selectedProfileIdx = idx
+                                    surfaceViewRef?.requestRender()
+                                    if (idx == profiles.lastIndex) showCustomPrinterDialog = true
+                                }
                             },
                             label = { Text(prof.name, style = MaterialTheme.typography.labelSmall) }
                         )
@@ -303,6 +380,10 @@ fun StlPreviewScreen(
                                 if (stlFile != null && stlFile.exists()) {
                                     isEditing = true
                                     scope.launch {
+                                        if (origBackupFile != null && !origBackupFile.exists()) {
+                                            withContext(Dispatchers.IO) { stlFile.copyTo(origBackupFile, overwrite = false) }
+                                            hasOrigBackup = true
+                                        }
                                         val reportJson = withContext(Dispatchers.Default) {
                                             NativeScanner.nativeEditStl(
                                                 stlFile.absolutePath,
@@ -361,6 +442,10 @@ fun StlPreviewScreen(
                                     if (stlFile != null && stlFile.exists()) {
                                         isEditing = true
                                         scope.launch {
+                                            if (origBackupFile != null && !origBackupFile.exists()) {
+                                                withContext(Dispatchers.IO) { stlFile.copyTo(origBackupFile, overwrite = false) }
+                                                hasOrigBackup = true
+                                            }
                                             val reportJson = withContext(Dispatchers.Default) {
                                                 NativeScanner.nativeHollowStl(
                                                     stlFile.absolutePath,
@@ -394,13 +479,51 @@ fun StlPreviewScreen(
                                 Text(stringResource(R.string.sla_hollow_btn))
                             }
                         }
+
+                        if (hasOrigBackup) {
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(
+                                onClick = {
+                                    if (stlFile != null && origBackupFile != null && origBackupFile.exists()) {
+                                        isEditing = true
+                                        scope.launch {
+                                            val reportJson = withContext(Dispatchers.Default) {
+                                                origBackupFile.copyTo(stlFile, overwrite = true)
+                                                NativeScanner.nativeEditStl(stlFile.absolutePath, stlFile.absolutePath, 1.0f, 0.0f, 0.0f)
+                                            }
+                                            val rep = ReconstructionReport.fromJson(reportJson)
+                                            if (rep.success) {
+                                                stlFile.parentFile?.let {
+                                                    ScanRepository(context.filesDir).saveScanInfo(it, currentScan.name, currentScan.frameCount, rep)
+                                                }
+                                                currentScan = currentScan.copy(
+                                                    sizeXmm = rep.sizeXmm,
+                                                    sizeYmm = rep.sizeYmm,
+                                                    sizeZmm = rep.sizeZmm,
+                                                    triangleCount = rep.triangleCount,
+                                                    isWatertight = rep.isWatertight,
+                                                    isManifold = rep.isManifold
+                                                )
+                                                reloadKey++
+                                            }
+                                            isEditing = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.stl_restore_orig))
+                            }
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
@@ -423,8 +546,8 @@ fun StlPreviewScreen(
                         modifier = Modifier.weight(1f),
                         enabled = stlFile != null && stlFile.exists()
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text("STL")
                     }
 
@@ -458,9 +581,44 @@ fun StlPreviewScreen(
                         modifier = Modifier.weight(1f),
                         enabled = stlFile != null && stlFile.exists()
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text("3MF")
+                    }
+
+                    FilledTonalButton(
+                        onClick = {
+                            if (stlFile != null && stlFile.exists()) {
+                                scope.launch {
+                                    val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val outObj = File(exportDir, "${currentScan.id}.obj")
+                                    val ok = withContext(Dispatchers.IO) {
+                                        ObjExporter.exportStlToObj(stlFile, outObj)
+                                    }
+                                    if (ok) {
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            outObj
+                                        )
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(share, context.getString(R.string.stl_share_obj_title))
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = stlFile != null && stlFile.exists()
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("OBJ")
                     }
                 }
             }
