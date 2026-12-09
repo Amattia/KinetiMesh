@@ -121,9 +121,9 @@ float computePatchZNCC(
         denR += dr * dr;
         denS += ds * ds;
     }
-    // Require real texture variance (std_dev >= ~3.7 gray levels) on both patches to prevent
-    // smooth shading gradients from producing fake ZNCC=0.95 matches everywhere in the sphere
-    float minVar = static_cast<float>(count) * 14.0f;
+    // Require real texture variance (std_dev >= ~2.8 gray levels) so subtle cardboard/matte
+    // textures match while flat walls/shadows are still rejected (cross-view geo check filters outliers)
+    float minVar = static_cast<float>(count) * 8.0f;
     if (denR < minVar || denS < minVar) return -1.0f;
     return num / std::sqrt(denR * denS);
 }

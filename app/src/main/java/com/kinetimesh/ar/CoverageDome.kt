@@ -10,6 +10,7 @@ enum class GuidanceAction {
     MOVE_UP,
     MOVE_DOWN,
     TOO_CLOSE,
+    TOO_FAR,
     COMPLETE
 }
 
@@ -22,16 +23,21 @@ data class GuidanceState(
     val ringCapturedCounts: IntArray,
     val action: GuidanceAction,
     val capturedSectors: Int,
-    val totalSectors: Int
+    val totalSectors: Int,
+    val elevationDeg: Float = 0f,
+    val distanceMeters: Float = 0f,
+    val targetRingMinDeg: Int = 0,
+    val targetRingMaxDeg: Int = 20
 )
 
 /**
  * Tracks angular coverage around the target object across 36 sectors
- * (3 elevation bands x 12 azimuth bins = 36 views).
+ * (3 elevation phases x 12 azimuth bins = 36 views) with a LOCKED active phase
+ * so hand jitter never causes erratic jumping between rings.
  *
- * Ring 0: Low elevation (< 18 deg, eye-level / side view)
- * Ring 1: Mid elevation (18..42 deg, angled downward)
- * Ring 2: High elevation (>= 42 deg, top-down view)
+ * Phase 0 (Low):  < 20 deg  (tablet at object level, 0..20 deg)
+ * Phase 1 (Mid):  20..44 deg (angled ~32 deg downward toward center)
+ * Phase 2 (High): >= 44 deg  (top-down view, 44..75 deg)
  */
 class CoverageDome(
     val azimuthBins: Int = 12,
@@ -40,8 +46,39 @@ class CoverageDome(
     val totalSectors: Int = azimuthBins * elevationRings
     private val captured = BooleanArray(totalSectors)
 
+    // Locked active scanning phase (0=Low, 1=Mid, 2=High); advances automatically when complete
+    // or can be switched manually by the user tapping a phase chip.
+    var activeRing: Int = 0
+        private set
+
+    // Preferred circular walking direction: -1 = clockwise/right, +1 = counter-clockwise/left
+    private var preferredAzDir: Int = -1
+    private var lastObservedAz: Int = -1
+
+    companion object {
+        const val LOW_MID_DEG = 20.0
+        const val MID_HIGH_DEG = 44.0
+        const val MIN_DIST_M = 0.30f
+        const val MAX_DIST_M = 1.40f
+
+        fun ringRangeDeg(ring: Int): Pair<Int, Int> = when (ring) {
+            0 -> 0 to 20
+            1 -> 20 to 44
+            else -> 44 to 75
+        }
+    }
+
     fun reset() {
         captured.fill(false)
+        activeRing = 0
+        preferredAzDir = -1
+        lastObservedAz = -1
+    }
+
+    fun setActiveRing(ring: Int) {
+        if (ring in 0 until elevationRings) {
+            activeRing = ring
+        }
     }
 
     fun capturedCount(): Int = captured.count { it }
@@ -71,6 +108,19 @@ class CoverageDome(
     }
 
     /**
+     * Returns camera distance (m) and elevation angle (deg) relative to objectCenter.
+     */
+    fun computeCameraMetrics(camPos: FloatArray, objCenter: FloatArray): Pair<Float, Float> {
+        val dx = camPos[0] - objCenter[0]
+        val dy = camPos[1] - objCenter[1]
+        val dz = camPos[2] - objCenter[2]
+        val horizDist = sqrt(dx * dx + dz * dz)
+        val dist3d = sqrt(dx * dx + dy * dy + dz * dz)
+        val elevDeg = Math.toDegrees(atan2(dy.toDouble(), horizDist.coerceAtLeast(1e-4f).toDouble())).toFloat()
+        return dist3d to elevDeg
+    }
+
+    /**
      * Maps camera position relative to objectCenter to a sector index [0, totalSectors-1].
      * Returns -1 if camera is too close horizontally.
      */
@@ -86,12 +136,11 @@ class CoverageDome(
         if (az < 0) az += 2.0 * PI
         val azIdx = ((az / (2.0 * PI)) * azimuthBins).toInt().coerceIn(0, azimuthBins - 1)
 
-        // Elevation angle from horizontal [-10 deg .. +75 deg]
-        val elevRad = atan2(dy.toDouble(), horizDist.toDouble())
-        val elevDeg = Math.toDegrees(elevRad)
+        // Elevation angle from horizontal [-15 deg .. +85 deg]
+        val elevDeg = Math.toDegrees(atan2(dy.toDouble(), horizDist.toDouble()))
         val elIdx = when {
-            elevDeg < 18.0 -> 0
-            elevDeg < 42.0 -> 1
+            elevDeg < LOW_MID_DEG -> 0
+            elevDeg < MID_HIGH_DEG -> 1
             else -> 2
         }.coerceIn(0, elevationRings - 1)
 
@@ -99,140 +148,154 @@ class CoverageDome(
     }
 
     /**
-     * Computes live user guidance: current sector, nearest missing sector, and
-     * clear directional hint (walk right/left or raise/lower device).
+     * Auto-advances activeRing when the currently active phase is completely captured.
+     */
+    private fun ensureActiveRingIncomplete() {
+        if (ringCapturedCount(activeRing) < azimuthBins) return
+        // Prefer advancing upward (0 -> 1 -> 2), then wrap to any incomplete ring
+        for (offset in 1 until elevationRings) {
+            val cand = (activeRing + offset) % elevationRings
+            if (ringCapturedCount(cand) < azimuthBins) {
+                activeRing = cand
+                return
+            }
+        }
+    }
+
+    /**
+     * Computes calm, predictable, locked-phase guidance:
+     * 1. Checks distance (too close / too far).
+     * 2. Guides elevation cleanly into the LOCKED active phase (never jumps phases on hand jitter).
+     * 3. Once at the right height, lets the user walk smoothly in ONE circular direction.
      */
     fun computeGuidance(camPos: FloatArray, objCenter: FloatArray): GuidanceState {
         val done = capturedCount()
+        val (dist3d, elevDeg) = computeCameraMetrics(camPos, objCenter)
         val curSector = getSectorForCamera(camPos, objCenter)
         val curRing = if (curSector >= 0) curSector / azimuthBins else 0
         val ringCounts = IntArray(elevationRings) { r -> ringCapturedCount(r) }
-        val curRingDone = ringCounts[curRing]
+
+        ensureActiveRingIncomplete()
+        val targetRing = activeRing
+        val (minDeg, maxDeg) = ringRangeDeg(targetRing)
+        val targetRingDone = ringCounts[targetRing]
 
         if (done >= totalSectors) {
             return GuidanceState(
                 currentSector = curSector,
                 nextTargetSector = -1,
                 currentRing = curRing,
-                targetRing = curRing,
-                currentRingCaptured = curRingDone,
+                targetRing = targetRing,
+                currentRingCaptured = targetRingDone,
                 ringCapturedCounts = ringCounts,
                 action = GuidanceAction.COMPLETE,
                 capturedSectors = done,
-                totalSectors = totalSectors
+                totalSectors = totalSectors,
+                elevationDeg = elevDeg,
+                distanceMeters = dist3d,
+                targetRingMinDeg = minDeg,
+                targetRingMaxDeg = maxDeg
             )
         }
 
-        if (curSector < 0) {
-            val firstMissing = captured.indexOfFirst { !it }
-            val tRing = if (firstMissing >= 0) firstMissing / azimuthBins else 0
+        if (curSector < 0 || dist3d < MIN_DIST_M) {
+            val firstMissing = firstMissingInRing(targetRing, 0)
             return GuidanceState(
-                currentSector = -1,
+                currentSector = curSector,
                 nextTargetSector = firstMissing,
-                currentRing = 0,
-                targetRing = tRing,
-                currentRingCaptured = ringCounts[0],
+                currentRing = curRing,
+                targetRing = targetRing,
+                currentRingCaptured = targetRingDone,
                 ringCapturedCounts = ringCounts,
                 action = GuidanceAction.TOO_CLOSE,
                 capturedSectors = done,
-                totalSectors = totalSectors
+                totalSectors = totalSectors,
+                elevationDeg = elevDeg,
+                distanceMeters = dist3d,
+                targetRingMinDeg = minDeg,
+                targetRingMaxDeg = maxDeg
             )
         }
 
         val curAz = curSector % azimuthBins
 
-        // 1. If current elevation ring still has missing sectors, guide along this ring.
-        // In ARCore right-handed Y-up coordinates, walking to the user's RIGHT decreases azimuth index.
-        if (curRingDone < azimuthBins) {
-            for (step in 1..azimuthBins / 2) {
-                val rightAz = (curAz - step + azimuthBins) % azimuthBins
-                val rightIdx = curRing * azimuthBins + rightAz
-                if (!captured[rightIdx]) {
-                    return GuidanceState(
-                        currentSector = curSector,
-                        nextTargetSector = rightIdx,
-                        currentRing = curRing,
-                        targetRing = curRing,
-                        currentRingCaptured = curRingDone,
-                        ringCapturedCounts = ringCounts,
-                        action = GuidanceAction.MOVE_RIGHT,
-                        capturedSectors = done,
-                        totalSectors = totalSectors
-                    )
-                }
-                val leftAz = (curAz + step) % azimuthBins
-                val leftIdx = curRing * azimuthBins + leftAz
-                if (!captured[leftIdx]) {
-                    return GuidanceState(
-                        currentSector = curSector,
-                        nextTargetSector = leftIdx,
-                        currentRing = curRing,
-                        targetRing = curRing,
-                        currentRingCaptured = curRingDone,
-                        ringCapturedCounts = ringCounts,
-                        action = GuidanceAction.MOVE_LEFT,
-                        capturedSectors = done,
-                        totalSectors = totalSectors
-                    )
-                }
+        // Track user's actual circular walking direction smoothly
+        if (lastObservedAz >= 0 && curAz != lastObservedAz) {
+            val diff = (curAz - lastObservedAz + azimuthBins) % azimuthBins
+            if (diff in 1..3) {
+                preferredAzDir = 1
+            } else if (diff >= azimuthBins - 3) {
+                preferredAzDir = -1
             }
         }
+        lastObservedAz = curAz
 
-        // 2. Current ring is complete: guide user up or down to the nearest incomplete ring.
-        var targetRing = -1
-        var bestRingDist = Int.MAX_VALUE
-        for (r in 0 until elevationRings) {
-            if (ringCounts[r] < azimuthBins) {
-                val d = kotlin.math.abs(r - curRing)
-                if (d < bestRingDist) {
-                    bestRingDist = d
-                    targetRing = r
-                }
-            }
-        }
-
-        if (targetRing >= 0) {
-            // Find closest uncaptured azimuth in targetRing
-            var bestTarget = targetRing * azimuthBins + curAz
-            if (captured[bestTarget]) {
-                for (step in 1..azimuthBins / 2) {
-                    val rIdx = targetRing * azimuthBins + ((curAz - step + azimuthBins) % azimuthBins)
-                    if (!captured[rIdx]) {
-                        bestTarget = rIdx
-                        break
-                    }
-                    val lIdx = targetRing * azimuthBins + ((curAz + step) % azimuthBins)
-                    if (!captured[lIdx]) {
-                        bestTarget = lIdx
-                        break
-                    }
-                }
-            }
-            val action = if (targetRing > curRing) GuidanceAction.MOVE_UP else GuidanceAction.MOVE_DOWN
+        if (dist3d > MAX_DIST_M) {
             return GuidanceState(
                 currentSector = curSector,
-                nextTargetSector = bestTarget,
+                nextTargetSector = firstMissingInRing(targetRing, curAz),
                 currentRing = curRing,
                 targetRing = targetRing,
-                currentRingCaptured = curRingDone,
+                currentRingCaptured = targetRingDone,
                 ringCapturedCounts = ringCounts,
-                action = action,
+                action = GuidanceAction.TOO_FAR,
                 capturedSectors = done,
-                totalSectors = totalSectors
+                totalSectors = totalSectors,
+                elevationDeg = elevDeg,
+                distanceMeters = dist3d,
+                targetRingMinDeg = minDeg,
+                targetRingMaxDeg = maxDeg
             )
         }
 
+        // If camera is outside the locked target phase, calmly guide height up/down into targetRing
+        if (curRing != targetRing) {
+            val action = if (targetRing > curRing) GuidanceAction.MOVE_UP else GuidanceAction.MOVE_DOWN
+            return GuidanceState(
+                currentSector = curSector,
+                nextTargetSector = firstMissingInRing(targetRing, curAz),
+                currentRing = curRing,
+                targetRing = targetRing,
+                currentRingCaptured = targetRingDone,
+                ringCapturedCounts = ringCounts,
+                action = action,
+                capturedSectors = done,
+                totalSectors = totalSectors,
+                elevationDeg = elevDeg,
+                distanceMeters = dist3d,
+                targetRingMinDeg = minDeg,
+                targetRingMaxDeg = maxDeg
+            )
+        }
+
+        // Camera is inside the active phase! Continue smoothly in one circular direction.
+        val nextIdx = firstMissingInRing(targetRing, curAz)
+        val action = if (preferredAzDir < 0) GuidanceAction.MOVE_RIGHT else GuidanceAction.MOVE_LEFT
         return GuidanceState(
             currentSector = curSector,
-            nextTargetSector = -1,
+            nextTargetSector = nextIdx,
             currentRing = curRing,
-            targetRing = curRing,
-            currentRingCaptured = curRingDone,
+            targetRing = targetRing,
+            currentRingCaptured = targetRingDone,
             ringCapturedCounts = ringCounts,
-            action = GuidanceAction.COMPLETE,
+            action = action,
             capturedSectors = done,
-            totalSectors = totalSectors
+            totalSectors = totalSectors,
+            elevationDeg = elevDeg,
+            distanceMeters = dist3d,
+            targetRingMinDeg = minDeg,
+            targetRingMaxDeg = maxDeg
         )
+    }
+
+    private fun firstMissingInRing(ring: Int, startAz: Int): Int {
+        val base = ring * azimuthBins
+        if (!captured[base + startAz]) return base + startAz
+        for (step in 1 until azimuthBins) {
+            val az = (startAz + preferredAzDir * step + azimuthBins * 2) % azimuthBins
+            if (!captured[base + az]) return base + az
+        }
+        return captured.indexOfFirst { !it }
     }
 
     fun isSectorCaptured(sector: Int): Boolean {
@@ -242,6 +305,7 @@ class CoverageDome(
     fun markSectorCaptured(sector: Int) {
         if (sector in 0 until totalSectors) {
             captured[sector] = true
+            ensureActiveRingIncomplete()
         }
     }
 }

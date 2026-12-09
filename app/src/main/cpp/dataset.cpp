@@ -121,6 +121,10 @@ bool ScanDataset::loadFromDirectory(const std::string& dir) {
             int v = 1;
             iss >> v;
             hasBasePlane = (v != 0);
+        } else if (tag == "auto_bounds") {
+            int v = 0;
+            iss >> v;
+            autoBounds = (v != 0);
         } else if (tag == "frame") {
             ScanFrame f;
             iss >> f.index
@@ -176,22 +180,39 @@ bool ScanDataset::refineBoundsFromCameraRays() {
     // Ensure cameras actually surround / view rayCenter from the front
     int frontCount = 0;
     float minCamDist = 1e9f;
+    std::vector<float> camDists;
+    camDists.reserve(frames.size());
     for (const auto& f : frames) {
         Vec3 pc = f.pose.worldToCamera(rayCenter);
         if (pc.z > 0.12f && pc.z < 3.0f) {
             ++frontCount;
-            minCamDist = std::min(minCamDist, pc.z);
+            float dist = (rayCenter - f.pose.t_cw).norm();
+            camDists.push_back(dist);
+            minCamDist = std::min(minCamDist, dist);
         }
     }
-    if (frontCount < static_cast<int>(frames.size() * 3 / 4)) return false;
+    if (frontCount < static_cast<int>(frames.size() * 3 / 4) || camDists.empty()) return false;
+    std::sort(camDists.begin(), camDists.end());
+    float medianCamDist = camDists[camDists.size() / 2];
 
     float shift = (rayCenter - objectCenter).norm();
     float curErr = meanRayDistToPoint(frames, objectCenter);
     float newErr = meanRayDistToPoint(frames, rayCenter);
 
     bool updated = false;
-    // Only override if current center is noticeably off and ray intersection fits much better
-    if (shift > 0.05f && newErr < 0.12f && newErr < curErr * 0.75f) {
+    // In Free AR autoBounds mode, always snap to converged optical-axis intersection and auto-size
+    if (autoBounds && newErr < 0.16f) {
+        if (shift > 0.015f && newErr <= curErr * 1.05f) {
+            objectCenter = rayCenter;
+            updated = true;
+        }
+        float maxSafeR = std::max(0.12f, std::min(0.65f, minCamDist * 0.80f));
+        float autoR = std::clamp(medianCamDist * 0.48f, 0.12f, maxSafeR);
+        if (std::abs(autoR - objectRadius) > 0.01f) {
+            objectRadius = autoR;
+            updated = true;
+        }
+    } else if (shift > 0.05f && newErr < 0.12f && newErr < curErr * 0.75f) {
         objectCenter = rayCenter;
         updated = true;
     }

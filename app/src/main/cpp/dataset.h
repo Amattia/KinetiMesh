@@ -30,6 +30,7 @@ struct ScanDataset {
     float objectRadius = 0.18f; // meters (default 18 cm radius = 36 cm diameter)
     float basePlaneY = -0.15f;  // meters in world coordinates
     bool hasBasePlane = false;
+    bool autoBounds = false;    // When true (Free AR), auto-estimate center & radius from orbit
     std::vector<ScanFrame> frames;
 
     bool loadFromDirectory(const std::string& dir);

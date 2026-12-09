@@ -93,6 +93,20 @@
     <string name="ar_ring_mid">Au centre</string>
     <string name="ar_ring_high">D\'en haut</string>
     <string name="ar_dome_legend">Ext : bas • Moy • Int : haut</string>
+    <string name="ar_dist_ok">%1$d cm ✓</string>
+    <string name="ar_dist_warn">%1$d cm</string>
+    <string name="ar_prelock_dist">Objet à %1$d cm ✓ — verrouillez</string>
+    <string name="ar_guide_too_close">Reculez (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_too_far">Rapprochez-vous (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_raise_deg">↑ Levez l\'appareil (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_lower_deg">↓ Baissez l\'appareil (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_orbit_ok">✓ Angle OK (%1$d°) • Tournez en cercle (%2$d/12)</string>
+    <string name="ar_phase_1">1. Bas</string>
+    <string name="ar_phase_2">2. Milieu</string>
+    <string name="ar_phase_3">3. Haut</string>
+    <string name="ar_gauge_high">HAUT</string>
+    <string name="ar_gauge_mid">MILIEU</string>
+    <string name="ar_gauge_low">BAS</string>
 
     <string name="tt_mat_ok">Tapis OK • %1$d°</string>
     <string name="tt_markers">Marqueurs : %1$d/8</string>

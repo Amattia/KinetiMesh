@@ -63,6 +63,7 @@ private data class ArUiTelemetry(
     val trackingReady: Boolean = false,
     val hasTargetLocked: Boolean = false,
     val surfaceHitLevel: Int = 0, // 0=none, 1=point/depth, 2=horizontal plane
+    val preLockDistCm: Int = 0,
     val hasDetectedPlane: Boolean = false,
     val basePlaneY: Float = -0.15f,
     val frameCount: Int = 0,
@@ -86,7 +87,6 @@ fun ArScanScreen(
 
     var telemetry by remember { mutableStateOf(ArUiTelemetry()) }
     var autoCapture by remember { mutableStateOf(true) }
-    var objectRadiusM by remember { mutableFloatStateOf(0.22f) }
     var qualityMode by remember { mutableIntStateOf(1) } // 0=Fast, 1=High, 2=Ultra
     var showGuideDialog by remember { mutableStateOf(false) }
     val manualCaptureRequested = remember { AtomicBoolean(false) }
@@ -165,7 +165,6 @@ fun ArScanScreen(
                         ArCameraGlRenderer(
                             session = arSession,
                             displayRotation = displayRotation,
-                            getObjectRadius = { objectRadiusM },
                             getAutoCapture = { autoCapture },
                             consumeManualTrigger = { manualCaptureRequested.getAndSet(false) },
                             consumeLockCenterTrigger = { lockCenterRequested.getAndSet(false) },
@@ -207,11 +206,32 @@ fun ArScanScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = Color.White)
             }
 
-            // Right: Sharpness pill + Quick Guide (?) button
+            // Right: Live Distance pill (once locked) + Sharpness pill + Quick Guide (?) button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val gDist = telemetry.guidance?.distanceMeters ?: 0f
+                if (telemetry.hasTargetLocked && gDist > 0.05f) {
+                    val distCm = (gDist * 100f).toInt()
+                    val distOk = distCm in 35..125
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (distOk) Color(0xFF00E676).copy(alpha = 0.6f) else Color(0xFFFF9800)
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(if (distOk) R.string.ar_dist_ok else R.string.ar_dist_warn, distCm),
+                            color = if (distOk) Color(0xFF69F0AE) else Color(0xFFFFB74D),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
                 Surface(
                     color = Color.Black.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(20.dp)
@@ -261,6 +281,8 @@ fun ArScanScreen(
             if (!telemetry.hasTargetLocked) {
                 val (badgeColor, badgeText) = when {
                     !telemetry.trackingReady -> Color(0xFFFF9800) to stringResource(R.string.ar_status_init)
+                    telemetry.preLockDistCm in 22..135 ->
+                        Color(0xFF00E676) to stringResource(R.string.ar_prelock_dist, telemetry.preLockDistCm)
                     telemetry.surfaceHitLevel == 2 -> Color(0xFF00E676) to stringResource(R.string.ar_plane_ready)
                     telemetry.surfaceHitLevel == 1 -> Color(0xFF29B6F6) to stringResource(R.string.ar_surface_point)
                     else -> Color(0xFFFFB74D) to stringResource(R.string.ar_aim_reticle)
@@ -289,89 +311,96 @@ fun ArScanScreen(
                 }
             } else {
                 val guidance = telemetry.guidance
+                val activeRing = guidance?.targetRing ?: dome.activeRing
                 CoverageRingIndicator(
                     sectorStates = telemetry.sectorStates,
+                    activeRing = activeRing,
                     currentSector = guidance?.currentSector ?: -1,
                     nextTargetSector = guidance?.nextTargetSector ?: -1,
-                    capturedSectors = guidance?.capturedSectors ?: 0,
-                    totalSectors = dome.totalSectors
+                    ringCaptured = guidance?.ringCapturedCounts?.getOrElse(activeRing) { 0 } ?: 0,
+                    ringTotal = dome.azimuthBins
                 )
                 Spacer(Modifier.height(6.dp))
 
-                // Explicit 3-level progress strip: Low (In basso) • Center (Al centro) • Top (Dall'alto)
+                // Tappable 3-phase stepper: 1. Basso • 2. Medio • 3. Alto (locked phase, user can switch anytime)
                 if (guidance != null) {
                     val counts = guidance.ringCapturedCounts
                     val levelSpecs = listOf(
-                        Triple(0, stringResource(R.string.ar_ring_low), counts.getOrElse(0) { 0 }),
-                        Triple(1, stringResource(R.string.ar_ring_mid), counts.getOrElse(1) { 0 }),
-                        Triple(2, stringResource(R.string.ar_ring_high), counts.getOrElse(2) { 0 })
+                        Triple(0, stringResource(R.string.ar_phase_1), counts.getOrElse(0) { 0 }),
+                        Triple(1, stringResource(R.string.ar_phase_2), counts.getOrElse(1) { 0 }),
+                        Triple(2, stringResource(R.string.ar_phase_3), counts.getOrElse(2) { 0 })
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         levelSpecs.forEach { (ringIdx, label, count) ->
-                            val isCurrent = guidance.currentRing == ringIdx
+                            val isActive = activeRing == ringIdx
                             val isDone = count >= dome.azimuthBins
-                            val isTarget = guidance.targetRing == ringIdx &&
-                                (guidance.action == GuidanceAction.MOVE_UP || guidance.action == GuidanceAction.MOVE_DOWN)
                             val borderColor = when {
-                                isCurrent -> Color(0xFF00E5FF)
-                                isTarget -> Color(0xFFFFD54F)
+                                isActive -> Color(0xFF00E5FF)
                                 isDone -> Color(0xFF00E676)
-                                else -> Color.White.copy(alpha = 0.20f)
+                                else -> Color.White.copy(alpha = 0.22f)
                             }
                             val bgColor = when {
+                                isActive -> Color(0xDD0A3548)
                                 isDone -> Color(0xCC0D3B23)
-                                isCurrent -> Color(0xCC0A2A3B)
                                 else -> Color(0xAA0E1624)
                             }
                             Surface(
+                                onClick = { dome.setActiveRing(ringIdx) },
                                 color = bgColor,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(if (isCurrent || isTarget) 1.5.dp else 1.dp, borderColor)
+                                border = BorderStroke(if (isActive) 2.dp else 1.dp, borderColor)
                             ) {
                                 Text(
                                     text = if (isDone) "$label ✓" else "$label $count/12",
                                     color = if (isDone) Color(0xFF69F0AE) else Color.White,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isCurrent || isTarget) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // Explicit directional + height guidance pill
+                // Calm, exact distance + angle guidance pill (never oscillates left/right!)
                 if (guidance != null) {
                     Spacer(Modifier.height(8.dp))
-                    val offCenter = !telemetry.targetInFront ||
-                        hypot(telemetry.targetScreenX - 0.5f, telemetry.targetScreenY - 0.5f) > 0.28f
-                    val ringName = when (guidance.currentRing) {
-                        0 -> stringResource(R.string.ar_ring_low)
-                        1 -> stringResource(R.string.ar_ring_mid)
-                        else -> stringResource(R.string.ar_ring_high)
-                    }
+                    val offCenter = telemetry.frameCount >= 4 && (!telemetry.targetInFront ||
+                        hypot(telemetry.targetScreenX - 0.5f, telemetry.targetScreenY - 0.5f) > 0.44f)
+                    val curDeg = guidance.elevationDeg.toInt().coerceIn(-20, 89)
+                    val distCm = (guidance.distanceMeters * 100f).toInt()
                     val (guideBg, guideText) = when {
                         guidance.action == GuidanceAction.COMPLETE ->
                             Color(0xFF00C853) to stringResource(R.string.ar_guide_complete)
                         offCenter ->
                             Color(0xFFE65100) to stringResource(R.string.ar_recenter_hint)
                         guidance.action == GuidanceAction.TOO_CLOSE ->
-                            Color(0xFFE65100) to stringResource(R.string.ar_guide_back)
-                        guidance.action == GuidanceAction.MOVE_UP && guidance.targetRing == 2 ->
-                            Color(0xFF0277BD) to stringResource(R.string.ar_guide_to_high)
+                            Color(0xFFE65100) to stringResource(R.string.ar_guide_too_close, distCm)
+                        guidance.action == GuidanceAction.TOO_FAR ->
+                            Color(0xFFE65100) to stringResource(R.string.ar_guide_too_far, distCm)
                         guidance.action == GuidanceAction.MOVE_UP ->
-                            Color(0xFF0277BD) to stringResource(R.string.ar_guide_to_mid_up)
-                        guidance.action == GuidanceAction.MOVE_DOWN && guidance.targetRing == 0 ->
-                            Color(0xFF0277BD) to stringResource(R.string.ar_guide_to_low)
+                            Color(0xFF0277BD) to stringResource(
+                                R.string.ar_guide_raise_deg,
+                                curDeg,
+                                guidance.targetRingMinDeg,
+                                guidance.targetRingMaxDeg
+                            )
                         guidance.action == GuidanceAction.MOVE_DOWN ->
-                            Color(0xFF0277BD) to stringResource(R.string.ar_guide_to_mid_down)
-                        guidance.action == GuidanceAction.MOVE_LEFT ->
-                            Color(0xCC0E1624) to stringResource(R.string.ar_guide_left, ringName, guidance.currentRingCaptured)
+                            Color(0xFF0277BD) to stringResource(
+                                R.string.ar_guide_lower_deg,
+                                curDeg,
+                                guidance.targetRingMinDeg,
+                                guidance.targetRingMaxDeg
+                            )
                         else ->
-                            Color(0xCC0E1624) to stringResource(R.string.ar_guide_right, ringName, guidance.currentRingCaptured)
+                            Color(0xCC0D4F2E) to stringResource(
+                                R.string.ar_guide_orbit_ok,
+                                curDeg,
+                                guidance.currentRingCaptured
+                            )
                     }
                     Surface(
                         color = guideBg,
@@ -388,6 +417,18 @@ fun ArScanScreen(
                     }
                 }
             }
+        }
+
+        // Right-edge Live Vertical Angle/Height Gauge (shows exact elevation & green target zone!)
+        val liveGuidance = telemetry.guidance
+        if (telemetry.hasTargetLocked && liveGuidance != null) {
+            ElevationAngleGauge(
+                elevationDeg = liveGuidance.elevationDeg,
+                targetRing = liveGuidance.targetRing,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 12.dp)
+            )
         }
 
         // Bottom Controls Panel
@@ -439,24 +480,7 @@ fun ArScanScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Object size slider
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.ar_radius_cm, (objectRadiusM * 200).toInt()),
-                        color = Color(0xFFB0BEC5),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Slider(
-                        value = objectRadiusM,
-                        onValueChange = { objectRadiusM = it },
-                        valueRange = 0.08f..0.45f,
-                        enabled = !telemetry.hasTargetLocked,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Quality chips
+                // Quality chips (object size & bounds are now 100% automatic!)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -626,73 +650,63 @@ private fun ArFramingOverlay(telemetry: ArUiTelemetry, modifier: Modifier = Modi
 }
 
 /**
- * Top-down 36-sector spherical coverage dome:
- * - Outer ring  = Low angle (ring 0, side view)
- * - Middle ring = Mid angle (ring 1, ~30° elevation)
- * - Inner ring  = High angle (ring 2, top-down view)
- * Highlights captured sectors (green), current camera position (cyan + white dot),
- * and next recommended sector (amber).
+ * Clean single-phase 12-sector circular orbit dial for the active scanning phase.
+ * Green = captured, Cyan + white dot = your live azimuth position, Amber = next sector.
  */
 @Composable
 private fun CoverageRingIndicator(
     sectorStates: BooleanArray,
+    activeRing: Int,
     currentSector: Int,
     nextTargetSector: Int,
-    capturedSectors: Int,
-    totalSectors: Int
+    ringCaptured: Int,
+    ringTotal: Int
 ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(120.dp)) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(106.dp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val sweep = 360f / 12f
-            // Subtle dark backdrop so sectors stay crisp over bright backgrounds
             drawCircle(
-                color = Color.Black.copy(alpha = 0.50f),
+                color = Color.Black.copy(alpha = 0.56f),
                 radius = size.minDimension * 0.49f
             )
 
-            // Intuitive top-down mapping: ring 0 (low) = outer, ring 1 (mid) = middle, ring 2 (high) = inner
-            val ringRadii = floatArrayOf(
-                size.minDimension * 0.44f, // ring 0 (low) -> outer
-                size.minDimension * 0.34f, // ring 1 (mid) -> middle
-                size.minDimension * 0.24f  // ring 2 (high) -> inner
-            )
+            val radius = size.minDimension * 0.40f
+            val curAz = if (currentSector >= 0) currentSector % 12 else -1
+            val nextAz = if (nextTargetSector >= 0 && nextTargetSector / 12 == activeRing) nextTargetSector % 12 else -1
 
-            for (ring in 0 until 3) {
-                val radius = ringRadii[ring]
-                for (az in 0 until 12) {
-                    val idx = ring * 12 + az
-                    val captured = idx < sectorStates.size && sectorStates[idx]
-                    val isCurrent = (idx == currentSector)
-                    val isNext = (idx == nextTargetSector)
-                    val startAngle = az * sweep - 90f
+            for (az in 0 until 12) {
+                val idx = activeRing * 12 + az
+                val captured = idx < sectorStates.size && sectorStates[idx]
+                val isCurrent = (az == curAz)
+                val isNext = (az == nextAz) && !captured
+                val startAngle = az * sweep - 90f
 
-                    val color = when {
-                        isCurrent -> Color(0xFF00E5FF)
-                        captured -> Color(0xFF00E676)
-                        isNext -> Color(0xFFFFD54F)
-                        else -> Color.White.copy(alpha = 0.24f)
-                    }
-                    val strokeW = when {
-                        isCurrent -> 10f
-                        isNext -> 8.5f
-                        else -> 7f
-                    }
-                    drawArc(
-                        color = color,
-                        startAngle = startAngle,
-                        sweepAngle = sweep - 5f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - radius, center.y - radius),
-                        size = Size(radius * 2, radius * 2),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
+                val color = when {
+                    isCurrent -> Color(0xFF00E5FF)
+                    captured -> Color(0xFF00E676)
+                    isNext -> Color(0xFFFFD54F)
+                    else -> Color.White.copy(alpha = 0.25f)
+                }
+                val strokeW = when {
+                    isCurrent -> 13f
+                    isNext -> 11f
+                    else -> 9.5f
+                }
+                drawArc(
+                    color = color,
+                    startAngle = startAngle,
+                    sweepAngle = sweep - 6f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                )
 
-                    if (isCurrent) {
-                        val midRad = Math.toRadians((startAngle + (sweep - 5f) * 0.5f).toDouble())
-                        val dotX = center.x + (radius * cos(midRad)).toFloat()
-                        val dotY = center.y + (radius * sin(midRad)).toFloat()
-                        drawCircle(color = Color.White, radius = 5.5f, center = Offset(dotX, dotY))
-                    }
+                if (isCurrent) {
+                    val midRad = Math.toRadians((startAngle + (sweep - 6f) * 0.5f).toDouble())
+                    val dotX = center.x + (radius * cos(midRad)).toFloat()
+                    val dotY = center.y + (radius * sin(midRad)).toFloat()
+                    drawCircle(color = Color.White, radius = 6f, center = Offset(dotX, dotY))
                 }
             }
         }
@@ -701,12 +715,133 @@ private fun CoverageRingIndicator(
             shape = CircleShape
         ) {
             Text(
-                text = "$capturedSectors/$totalSectors",
-                color = if (capturedSectors >= 20) Color(0xFF69F0AE) else Color.White,
-                style = MaterialTheme.typography.labelSmall,
+                text = "$ringCaptured/$ringTotal",
+                color = if (ringCaptured >= ringTotal) Color(0xFF69F0AE) else Color.White,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
+        }
+    }
+}
+
+/**
+ * Live vertical elevation inclinometer gauge (0°..75°):
+ * highlights the active phase's green target height zone and slides a live degree bubble
+ * so the user immediately sees how high or low to hold the tablet.
+ */
+@Composable
+private fun ElevationAngleGauge(
+    elevationDeg: Float,
+    targetRing: Int,
+    modifier: Modifier = Modifier
+) {
+    val clampedDeg = elevationDeg.coerceIn(0f, 75f)
+    val (minDeg, maxDeg) = CoverageDome.ringRangeDeg(targetRing)
+    val inZone = elevationDeg >= (minDeg - 2) && elevationDeg <= (maxDeg + 2)
+    val labelHigh = stringResource(R.string.ar_gauge_high)
+    val labelMid = stringResource(R.string.ar_gauge_mid)
+    val labelLow = stringResource(R.string.ar_gauge_low)
+
+    Surface(
+        modifier = modifier,
+        color = Color(0xCC0A1220),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, if (inZone) Color(0xFF00E676) else Color.White.copy(alpha = 0.25f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = labelHigh,
+                color = if (targetRing == 2) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (targetRing == 2) FontWeight.Bold else FontWeight.Normal
+            )
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(176.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val trackX = size.width * 0.5f
+                    val trackW = 12f
+                    val topPad = 10f
+                    val botPad = 10f
+                    val usableH = size.height - topPad - botPad
+                    fun degToY(deg: Float): Float = topPad + (1f - (deg / 75f).coerceIn(0f, 1f)) * usableH
+
+                    // Background track
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.18f),
+                        start = Offset(trackX, degToY(75f)),
+                        end = Offset(trackX, degToY(0f)),
+                        strokeWidth = trackW,
+                        cap = StrokeCap.Round
+                    )
+
+                    // Zone dividers at 20° and 44°
+                    for (div in listOf(20f, 44f)) {
+                        val dy = degToY(div)
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.45f),
+                            start = Offset(trackX - 11f, dy),
+                            end = Offset(trackX + 11f, dy),
+                            strokeWidth = 2f
+                        )
+                    }
+
+                    // Active target zone highlighted in bright emerald green
+                    val yTop = degToY(maxDeg.toFloat())
+                    val yBot = degToY(minDeg.toFloat())
+                    drawLine(
+                        color = Color(0xFF00E676).copy(alpha = 0.85f),
+                        start = Offset(trackX, yTop),
+                        end = Offset(trackX, yBot),
+                        strokeWidth = trackW + 4f,
+                        cap = StrokeCap.Round
+                    )
+
+                    // Live camera elevation marker
+                    val curY = degToY(clampedDeg)
+                    val dotColor = if (inZone) Color(0xFF00E676) else Color(0xFFFFB74D)
+                    drawCircle(color = dotColor.copy(alpha = 0.35f), radius = 16f, center = Offset(trackX, curY))
+                    drawCircle(color = dotColor, radius = 9f, center = Offset(trackX, curY))
+                    drawCircle(color = Color.White, radius = 4f, center = Offset(trackX, curY))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = labelLow,
+                color = if (targetRing == 0) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (targetRing == 0) FontWeight.Bold else FontWeight.Normal
+            )
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                color = if (inZone) Color(0xFF00C853) else Color(0xFFE65100),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "${elevationDeg.toInt().coerceIn(-20, 89)}°",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            if (targetRing == 1) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = labelMid,
+                    color = Color(0xFF69F0AE),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -714,7 +849,6 @@ private fun CoverageRingIndicator(
 private class ArCameraGlRenderer(
     private val session: Session,
     private val displayRotation: Int,
-    private val getObjectRadius: () -> Float,
     private val getAutoCapture: () -> Boolean,
     private val consumeManualTrigger: () -> Boolean,
     private val consumeLockCenterTrigger: () -> Boolean,
@@ -733,7 +867,7 @@ private class ArCameraGlRenderer(
     private var viewHeight = 1
 
     private var objectCenter: FloatArray? = null
-    private var lockedRadius = 0.20f
+    private var estimatedRadius = 0.25f
     private var basePlaneY = -0.15f
     private var hasDetectedPlane = false
     private var writer: ScanDatasetWriter? = null
@@ -744,9 +878,59 @@ private class ArCameraGlRenderer(
     private var lastReportedSector = -2
     private var captureTick = 0
 
+    // Captured viewing rays (camera pos + forward dir) for live automatic center refinement
+    private val capturedRays = ArrayList<Pair<FloatArray, FloatArray>>()
+
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
+
+    /**
+     * Solves least-squares intersection of all captured camera optical axes so the locked
+     * object center automatically snaps onto the real object as the user walks around it.
+     */
+    private fun solveCenterFromRays(rays: List<Pair<FloatArray, FloatArray>>): FloatArray? {
+        if (rays.size < 3) return null
+        val a = Array(3) { DoubleArray(3) }
+        val b = DoubleArray(3)
+        for ((o, d) in rays) {
+            val dn = kotlin.math.sqrt((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).toDouble())
+            if (dn < 1e-6) continue
+            val dx = d[0] / dn; val dy = d[1] / dn; val dz = d[2] / dn
+            val dv = doubleArrayOf(dx, dy, dz)
+            for (r in 0 until 3) {
+                for (c in 0 until 3) {
+                    val p = (if (r == c) 1.0 else 0.0) - dv[r] * dv[c]
+                    a[r][c] += p
+                    b[r] += p * o[c]
+                }
+            }
+        }
+        // Gaussian elimination 3x3
+        val m = Array(3) { r -> doubleArrayOf(a[r][0], a[r][1], a[r][2], b[r]) }
+        for (i in 0 until 3) {
+            var piv = i
+            var best = kotlin.math.abs(m[i][i])
+            for (r in i + 1 until 3) {
+                if (kotlin.math.abs(m[r][i]) > best) {
+                    best = kotlin.math.abs(m[r][i]); piv = r
+                }
+            }
+            if (best < 1e-5) return null
+            if (piv != i) { val tmp = m[i]; m[i] = m[piv]; m[piv] = tmp }
+            for (r in i + 1 until 3) {
+                val f = m[r][i] / m[i][i]
+                for (c in i until 4) m[r][c] -= f * m[i][c]
+            }
+        }
+        val sol = DoubleArray(3)
+        for (i in 2 downTo 0) {
+            var s = m[i][3]
+            for (c in i + 1 until 3) s -= m[i][c] * sol[c]
+            sol[i] = s / m[i][i]
+        }
+        return floatArrayOf(sol[0].toFloat(), sol[1].toFloat(), sol[2].toFloat())
+    }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         val tex = IntArray(1)
@@ -830,17 +1014,23 @@ private class ArCameraGlRenderer(
             return
         }
 
-        // Pre-lock live hit test so the reticle turns green when a real plane is found
+        // Pre-lock live hit test — STRICTLY clamped to [0.22m .. 1.35m] so it NEVER locks onto distant walls/floors!
         var surfaceHitLevel = 0
+        var preLockDistCm = 0
         var planeHit: HitResult? = null
         var pointHit: HitResult? = null
         if (objectCenter == null) {
             val hits = frame.hitTest(viewWidth * 0.5f, viewHeight * 0.5f)
-            planeHit = hits.firstOrNull {
+            val nearHits = hits.filter { it.distance in 0.22f..1.35f }
+            planeHit = nearHits.firstOrNull {
                 val tr = it.trackable
                 tr is Plane && tr.trackingState == TrackingState.TRACKING && tr.isPoseInPolygon(it.hitPose)
-            } ?: hits.firstOrNull { it.trackable is Plane }
-            pointHit = hits.firstOrNull { it.trackable is DepthPoint || it.trackable is Point }
+            } ?: nearHits.firstOrNull { it.trackable is Plane }
+            pointHit = nearHits.firstOrNull { it.trackable is DepthPoint || it.trackable is Point }
+            val bestHit = pointHit ?: planeHit
+            if (bestHit != null) {
+                preLockDistCm = (bestHit.distance * 100f).toInt()
+            }
             surfaceHitLevel = when {
                 planeHit != null -> 2
                 pointHit != null -> 1
@@ -848,39 +1038,46 @@ private class ArCameraGlRenderer(
             }
         }
 
-        // Lock object center when requested
+        // Lock object center when requested (distance-safe, with automatic radius & live ray refinement!)
         if (consumeLockCenterTrigger() && objectCenter == null) {
-            val radius = getObjectRadius()
-            lockedRadius = radius
-            val center = if (planeHit != null) {
+            val pos = cam.pose.translation
+            val fwd = cam.pose.zAxis // ARCore camera looks along -zAxis
+            val center = if (pointHit != null && pointHit.distance in 0.22f..1.20f) {
+                // Prefer direct hit on the object itself when close
+                val p = pointHit.hitPose
+                estimatedRadius = (pointHit.distance * 0.45f).coerceIn(0.14f, 0.45f)
+                basePlaneY = planeHit?.hitPose?.ty() ?: (p.ty() - estimatedRadius)
+                hasDetectedPlane = (planeHit != null && planeHit.hitPose.ty() < p.ty() - 0.03f)
+                floatArrayOf(p.tx(), p.ty(), p.tz())
+            } else if (planeHit != null) {
                 val p = planeHit.hitPose
+                estimatedRadius = (planeHit.distance * 0.45f).coerceIn(0.14f, 0.45f)
                 basePlaneY = p.ty()
                 hasDetectedPlane = true
-                floatArrayOf(p.tx(), p.ty() + radius * 0.70f, p.tz())
-            } else if (pointHit != null) {
-                val p = pointHit.hitPose
-                basePlaneY = p.ty() - radius
-                hasDetectedPlane = false
-                floatArrayOf(p.tx(), p.ty(), p.tz())
+                floatArrayOf(p.tx(), p.ty() + estimatedRadius * 0.55f, p.tz())
             } else {
-                // Fallback: 55 cm in front of camera, with base plane safely below the OBJECT (not camera)
-                val fwd = cam.pose.zAxis
-                val pos = cam.pose.translation
-                val cx = pos[0] - fwd[0] * 0.55f
-                val cy = pos[1] - fwd[1] * 0.55f
-                val cz = pos[2] - fwd[2] * 0.55f
-                basePlaneY = cy - radius
+                // Clean fallback: 55 cm in front of camera, refined automatically as user walks!
+                val d = 0.55f
+                estimatedRadius = 0.25f
+                val cx = pos[0] - fwd[0] * d
+                val cy = pos[1] - fwd[1] * d
+                val cz = pos[2] - fwd[2] * d
+                basePlaneY = cy - estimatedRadius
                 hasDetectedPlane = false
                 floatArrayOf(cx, cy, cz)
             }
             objectCenter = center
+            capturedRays.clear()
+            // Seed with the initial lock ray
+            capturedRays.add(pos.copyOf() to floatArrayOf(-fwd[0], -fwd[1], -fwd[2]))
             dome.reset()
             writer = ScanDatasetWriter(
                 scanDir = scanDir,
                 objectCenter = center,
-                objectRadius = radius,
+                objectRadius = estimatedRadius,
                 basePlaneY = basePlaneY,
-                hasValidBasePlane = hasDetectedPlane
+                hasValidBasePlane = hasDetectedPlane,
+                autoBounds = true
             )
         }
 
@@ -906,7 +1103,7 @@ private class ArCameraGlRenderer(
                 targetScreenY = (1f - ndcY) * 0.5f
                 targetInFront = true
                 val focalScale = kotlin.math.min(kotlin.math.abs(projMatrix[0]), kotlin.math.abs(projMatrix[5]))
-                targetRadiusFrac = (lockedRadius * focalScale / clip[3] * 0.5f).coerceIn(0.08f, 0.34f)
+                targetRadiusFrac = (estimatedRadius * focalScale / clip[3] * 0.5f).coerceIn(0.08f, 0.34f)
             }
         }
 
@@ -931,14 +1128,23 @@ private class ArCameraGlRenderer(
 
             val curWriter = writer
             if (lockedCenter != null && curWriter != null) {
-                val sector = guidance?.currentSector ?: dome.getSectorForCamera(cam.pose.translation, lockedCenter)
+                val camPos = cam.pose.translation
+                val zAxis = cam.pose.zAxis
+                val camFwd = floatArrayOf(-zAxis[0], -zAxis[1], -zAxis[2])
+                val toObjX = lockedCenter[0] - camPos[0]
+                val toObjY = lockedCenter[1] - camPos[1]
+                val toObjZ = lockedCenter[2] - camPos[2]
+                val toObjDist = kotlin.math.sqrt(toObjX * toObjX + toObjY * toObjY + toObjZ * toObjZ).coerceAtLeast(1e-4f)
+                val facingCos = (camFwd[0] * toObjX + camFwd[1] * toObjY + camFwd[2] * toObjZ) / toObjDist
+
+                val sector = guidance?.currentSector ?: dome.getSectorForCamera(camPos, lockedCenter)
                 val now = System.currentTimeMillis()
                 val manual = consumeManualTrigger()
-                val centeredEnough = targetInFront &&
-                    hypot(targetScreenX - 0.5f, targetScreenY - 0.5f) < 0.38f
+                // Generous facing check (within ~60 deg of object): never freezes smooth circular walking!
+                val facingObject = facingCos > 0.45f
                 val autoReady = getAutoCapture() &&
                     !dome.isComplete() &&
-                    centeredEnough &&
+                    facingObject &&
                     sector >= 0 &&
                     !dome.isSectorCaptured(sector) &&
                     sharpness >= 55.0 &&
@@ -951,7 +1157,40 @@ private class ArCameraGlRenderer(
                         if (sector >= 0) dome.markSectorCaptured(sector)
                         lastCaptureTimeMs = now
                         captureTick++
-                        guidance = dome.computeGuidance(cam.pose.translation, lockedCenter)
+
+                        // Live multi-ray center refinement during the first ~10 captures:
+                        // automatically snaps objectCenter onto the true object as user walks around it!
+                        if (capturedRays.size < 12) {
+                            capturedRays.add(camPos.copyOf() to camFwd)
+                            if (capturedRays.size >= 3) {
+                                // Check angular spread between first ray and latest ray (>= ~20 deg)
+                                val f0 = capturedRays.first().second
+                                val dotSpread = f0[0] * camFwd[0] + f0[1] * camFwd[1] + f0[2] * camFwd[2]
+                                if (dotSpread < 0.94f) {
+                                    val refined = solveCenterFromRays(capturedRays)
+                                    if (refined != null) {
+                                        val rdx = refined[0] - camPos[0]
+                                        val rdy = refined[1] - camPos[1]
+                                        val rdz = refined[2] - camPos[2]
+                                        val rDist = kotlin.math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
+                                        if (rDist in 0.22f..1.80f) {
+                                            // Smoothly blend toward converged ray intersection
+                                            val alpha = 0.65f
+                                            val blended = floatArrayOf(
+                                                lockedCenter[0] * (1f - alpha) + refined[0] * alpha,
+                                                lockedCenter[1] * (1f - alpha) + refined[1] * alpha,
+                                                lockedCenter[2] * (1f - alpha) + refined[2] * alpha
+                                            )
+                                            objectCenter = blended
+                                            estimatedRadius = (rDist * 0.46f).coerceIn(0.14f, 0.55f)
+                                            curWriter.updateObjectBounds(blended, estimatedRadius)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        guidance = dome.computeGuidance(camPos, objectCenter ?: lockedCenter)
                     }
                     depthImg?.close()
                 }
@@ -979,6 +1218,7 @@ private class ArCameraGlRenderer(
                     trackingReady = true,
                     hasTargetLocked = curLocked,
                     surfaceHitLevel = surfaceHitLevel,
+                    preLockDistCm = preLockDistCm,
                     hasDetectedPlane = hasDetectedPlane,
                     basePlaneY = basePlaneY,
                     frameCount = curCount,

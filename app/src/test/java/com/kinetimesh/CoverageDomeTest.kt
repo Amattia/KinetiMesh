@@ -56,4 +56,30 @@ class CoverageDomeTest {
         val g3 = dome.computeGuidance(lowCam, center)
         assertEquals(GuidanceAction.COMPLETE, g3.action)
     }
+
+    @Test
+    fun `keeps active phase locked and reports distance and elevation`() {
+        val dome = CoverageDome(azimuthBins = 12, elevationRings = 3)
+        val center = floatArrayOf(0f, 0f, 0f)
+
+        // Active phase starts at 0 (Low: 0..20 deg). If camera is at 30 deg, guidance calmly asks MOVE_DOWN
+        val midCam = floatArrayOf(0.6f, 0.35f, 0f) // ~30 deg, dist ~0.69m
+        val gDown = dome.computeGuidance(midCam, center)
+        assertEquals(0, gDown.targetRing)
+        assertEquals(GuidanceAction.MOVE_DOWN, gDown.action)
+        assertTrue(gDown.elevationDeg in 25f..35f)
+        assertTrue(gDown.distanceMeters in 0.65f..0.75f)
+
+        // Switching phase manually to 1 (Mid) lets user orbit immediately
+        dome.setActiveRing(1)
+        val gMid = dome.computeGuidance(midCam, center)
+        assertEquals(1, gMid.targetRing)
+        assertTrue(gMid.action == GuidanceAction.MOVE_RIGHT || gMid.action == GuidanceAction.MOVE_LEFT)
+
+        // Too close (< 30cm) or too far (> 140cm) reports explicit distance action
+        val closeCam = floatArrayOf(0.20f, 0.05f, 0f)
+        assertEquals(GuidanceAction.TOO_CLOSE, dome.computeGuidance(closeCam, center).action)
+        val farCam = floatArrayOf(1.60f, 0.30f, 0f)
+        assertEquals(GuidanceAction.TOO_FAR, dome.computeGuidance(farCam, center).action)
+    }
 }

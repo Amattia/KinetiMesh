@@ -93,6 +93,20 @@
     <string name="ar_ring_mid">Al centro</string>
     <string name="ar_ring_high">Arriba</string>
     <string name="ar_dome_legend">Ext: bajo • Med • Int: alto</string>
+    <string name="ar_dist_ok">%1$d cm ✓</string>
+    <string name="ar_dist_warn">%1$d cm</string>
+    <string name="ar_prelock_dist">Objeto a %1$d cm ✓ — pulsa Bloquear</string>
+    <string name="ar_guide_too_close">Aléjate (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_too_far">Acércate (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_raise_deg">↑ Sube el dispositivo (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_lower_deg">↓ Baja el dispositivo (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_orbit_ok">✓ Ángulo OK (%1$d°) • Gira en círculo (%2$d/12)</string>
+    <string name="ar_phase_1">1. Bajo</string>
+    <string name="ar_phase_2">2. Medio</string>
+    <string name="ar_phase_3">3. Alto</string>
+    <string name="ar_gauge_high">ALTO</string>
+    <string name="ar_gauge_mid">MEDIO</string>
+    <string name="ar_gauge_low">BAJO</string>
 
     <string name="tt_mat_ok">Plantilla OK • %1$d°</string>
     <string name="tt_markers">Marcadores: %1$d/8</string>

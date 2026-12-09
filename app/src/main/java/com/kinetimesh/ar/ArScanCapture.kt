@@ -14,7 +14,8 @@ class ScanDatasetWriter(
     private var objectCenter: FloatArray,
     private var objectRadius: Float,
     private var basePlaneY: Float,
-    private var hasValidBasePlane: Boolean = true
+    private var hasValidBasePlane: Boolean = true,
+    private var autoBounds: Boolean = false
 ) {
     private val metaLines = mutableListOf<String>()
     var frameCount: Int = 0
@@ -184,7 +185,8 @@ class ScanDatasetWriter(
             String.format(Locale.US, "object_center %.6f %.6f %.6f", objectCenter[0], objectCenter[1], objectCenter[2]),
             String.format(Locale.US, "object_radius %.6f", objectRadius),
             String.format(Locale.US, "base_plane_y %.6f", basePlaneY),
-            "base_plane_valid ${if (hasValidBasePlane) 1 else 0}"
+            "base_plane_valid ${if (hasValidBasePlane) 1 else 0}",
+            "auto_bounds ${if (autoBounds) 1 else 0}"
         )
         File(scanDir, "scan_meta.txt").writeText((header + metaLines).joinToString("\n"))
     }

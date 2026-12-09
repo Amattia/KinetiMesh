@@ -169,10 +169,17 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
     }
 
     // Stage 1: Pose Refinement
+    // ARCore VIO poses in Free AR (autoBounds=true) are already tightly fused with IMU/Ceres;
+    // pairwise 2D Harris refinement adds jitter and reduces MVS matches, so only run it for Turntable mode.
     notify(1, 0.0f);
-    poseStats = s3d::refineCameraPoses(dataset, [&](float p) { notify(1, p); });
-    LOGI("Pose refinement done: %d matches, err=%.2f->%.2f px",
-         poseStats.matchedPairs, poseStats.initialMeanReprojErrPx, poseStats.finalMeanReprojErrPx);
+    if (!dataset.autoBounds) {
+        poseStats = s3d::refineCameraPoses(dataset, [&](float p) { notify(1, p); });
+        LOGI("Pose refinement done: %d matches, err=%.2f->%.2f px",
+             poseStats.matchedPairs, poseStats.initialMeanReprojErrPx, poseStats.finalMeanReprojErrPx);
+    } else {
+        notify(1, 1.0f);
+        LOGI("Using calibrated ARCore VIO poses directly (Free AR autoBounds mode)");
+    }
 
     // Stage 2: Dense Multi-View Stereo
     notify(2, 0.0f);
@@ -212,7 +219,7 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
     prepCfg.clipBasePlane = (clipBasePlane == JNI_TRUE) && dataset.hasBasePlane;
     prepCfg.basePlaneY = dataset.hasBasePlane ? dataset.basePlaneY : basePlaneY;
     prepCfg.scaleMultiplier = scaleMultiplier;
-    prepCfg.taubinIterations = 5;
+    prepCfg.taubinIterations = 8;
 
     prepReport = s3d::prepareMeshFor3DPrinting(mesh, prepCfg);
     notify(4, 0.8f);

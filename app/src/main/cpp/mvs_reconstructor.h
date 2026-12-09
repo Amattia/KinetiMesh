@@ -17,7 +17,7 @@ struct MvsConfig {
     int downsampleFactor = 2;     // Work at 1/2 resolution for MVS speed & memory
     int numDepthPlanes = 56;      // Plane-sweep depth steps across object bounding sphere
     int patchRadius = 2;          // 5x5 ZNCC window
-    float minZncc = 0.65f;        // Minimum photometric consistency (with peak uniqueness)
+    float minZncc = 0.55f;        // Minimum photometric consistency (cross-view verified)
     int neighborViews = 4;        // Number of neighboring views per reference frame
     bool useVulkanIfAvailable = true;
 };

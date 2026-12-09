@@ -135,8 +135,8 @@ float computeZncc(int rx, int ry, float depth, int vIdx) {
         denR += dr * dr;
         denS += ds * ds;
     }
-    // Reject flat / low-variance gradients (std_dev < ~3.7 gray levels) that cause false ZNCC=0.95 peaks
-    float minVar = float(count) * 14.0;
+    // Reject flat / low-variance gradients (std_dev < ~2.8 gray levels) while matching matte textures
+    float minVar = float(count) * 8.0;
     if (denR < minVar || denS < minVar) return -1.0;
     return num / sqrt(denR * denS);
 }

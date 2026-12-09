@@ -98,6 +98,20 @@
     <string name="ar_ring_mid">Center</string>
     <string name="ar_ring_high">Top</string>
     <string name="ar_dome_legend">Outer: low • Mid • Inner: top</string>
+    <string name="ar_dist_ok">%1$d cm ✓</string>
+    <string name="ar_dist_warn">%1$d cm</string>
+    <string name="ar_prelock_dist">Object at %1$d cm ✓ — tap Lock</string>
+    <string name="ar_guide_too_close">Step back (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_too_far">Move closer (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_raise_deg">↑ Raise device (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_lower_deg">↓ Lower device (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_orbit_ok">✓ Angle OK (%1$d°) • Walk in a circle (%2$d/12)</string>
+    <string name="ar_phase_1">1. Low</string>
+    <string name="ar_phase_2">2. Mid</string>
+    <string name="ar_phase_3">3. Top</string>
+    <string name="ar_gauge_high">TOP</string>
+    <string name="ar_gauge_mid">MID</string>
+    <string name="ar_gauge_low">LOW</string>
 
     <!-- Turntable Scan -->
     <string name="tt_mat_ok">Mat OK • %1$d°</string>

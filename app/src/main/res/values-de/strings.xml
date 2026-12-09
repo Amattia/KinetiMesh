@@ -93,6 +93,20 @@
     <string name="ar_ring_mid">Mitte</string>
     <string name="ar_ring_high">Oben</string>
     <string name="ar_dome_legend">Außen: tief • Mitte • Innen: hoch</string>
+    <string name="ar_dist_ok">%1$d cm ✓</string>
+    <string name="ar_dist_warn">%1$d cm</string>
+    <string name="ar_prelock_dist">Objekt in %1$d cm ✓ — sperren</string>
+    <string name="ar_guide_too_close">Zurücktreten (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_too_far">Näher kommen (%1$d cm → 50–90 cm)</string>
+    <string name="ar_guide_raise_deg">↑ Gerät anheben (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_lower_deg">↓ Gerät absenken (%1$d° → %2$d°–%3$d°)</string>
+    <string name="ar_guide_orbit_ok">✓ Winkel OK (%1$d°) • Im Kreis gehen (%2$d/12)</string>
+    <string name="ar_phase_1">1. Tief</string>
+    <string name="ar_phase_2">2. Mitte</string>
+    <string name="ar_phase_3">3. Oben</string>
+    <string name="ar_gauge_high">OBEN</string>
+    <string name="ar_gauge_mid">MITTE</string>
+    <string name="ar_gauge_low">TIEF</string>
 
     <string name="tt_mat_ok">Matte OK • %1$d°</string>
     <string name="tt_markers">Marker: %1$d/8</string>
