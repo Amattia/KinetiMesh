@@ -21,6 +21,8 @@ class StlMeshData(
     val vertexCount: Int,
     val vertices: FloatBuffer,
     val normals: FloatBuffer,
+    val wireframeVertexCount: Int,
+    val wireframeVertices: FloatBuffer,
     val sizeX: Float,
     val sizeY: Float,
     val sizeZ: Float
@@ -38,31 +40,47 @@ class StlMeshData(
             if (allBytes.size < 84 + numTris * 50) return null
 
             val vertCount = numTris * 3
+            val wireCount = numTris * 6
             val vBuf = ByteBuffer.allocateDirect(vertCount * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
             val nBuf = ByteBuffer.allocateDirect(vertCount * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val wBuf = ByteBuffer.allocateDirect(wireCount * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
             var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
             var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
             var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
 
+            val triCoords = FloatArray(9)
             for (i in 0 until numTris) {
                 val nx = bb.float; val ny = bb.float; val nz = bb.float
                 for (k in 0 until 3) {
                     val x = bb.float; val y = bb.float; val z = bb.float
+                    triCoords[k * 3 + 0] = x
+                    triCoords[k * 3 + 1] = y
+                    triCoords[k * 3 + 2] = z
                     vBuf.put(x); vBuf.put(y); vBuf.put(z)
                     nBuf.put(nx); nBuf.put(ny); nBuf.put(nz)
                     if (x < minX) minX = x; if (x > maxX) maxX = x
                     if (y < minY) minY = y; if (y > maxY) maxY = y
                     if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
                 }
+                // 3 edges per triangle: (v0-v1), (v1-v2), (v2-v0)
+                wBuf.put(triCoords[0]); wBuf.put(triCoords[1]); wBuf.put(triCoords[2])
+                wBuf.put(triCoords[3]); wBuf.put(triCoords[4]); wBuf.put(triCoords[5])
+                wBuf.put(triCoords[3]); wBuf.put(triCoords[4]); wBuf.put(triCoords[5])
+                wBuf.put(triCoords[6]); wBuf.put(triCoords[7]); wBuf.put(triCoords[8])
+                wBuf.put(triCoords[6]); wBuf.put(triCoords[7]); wBuf.put(triCoords[8])
+                wBuf.put(triCoords[0]); wBuf.put(triCoords[1]); wBuf.put(triCoords[2])
                 bb.short // attribute byte count
             }
             vBuf.position(0)
             nBuf.position(0)
+            wBuf.position(0)
             return StlMeshData(
                 vertexCount = vertCount,
                 vertices = vBuf,
                 normals = nBuf,
+                wireframeVertexCount = wireCount,
+                wireframeVertices = wBuf,
                 sizeX = maxX - minX,
                 sizeY = maxY - minY,
                 sizeZ = maxZ - minZ
@@ -272,22 +290,26 @@ class StlSurfaceView(
 
             val posLoc = GLES30.glGetAttribLocation(program, "a_Pos")
             val normLoc = GLES30.glGetAttribLocation(program, "a_Normal")
-            mesh.vertices.position(0)
-            mesh.normals.position(0)
-
-            GLES30.glEnableVertexAttribArray(posLoc)
-            GLES30.glVertexAttribPointer(posLoc, 3, GLES30.GL_FLOAT, false, 0, mesh.vertices)
-            GLES30.glEnableVertexAttribArray(normLoc)
-            GLES30.glVertexAttribPointer(normLoc, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
 
             if (isWireframe()) {
-                GLES30.glDrawArrays(GLES30.GL_LINES, 0, mesh.vertexCount)
+                mesh.wireframeVertices.position(0)
+                GLES30.glEnableVertexAttribArray(posLoc)
+                GLES30.glVertexAttribPointer(posLoc, 3, GLES30.GL_FLOAT, false, 0, mesh.wireframeVertices)
+                GLES30.glDisableVertexAttribArray(normLoc)
+                GLES30.glVertexAttrib3f(normLoc, 0f, 0f, 1f)
+                GLES30.glDrawArrays(GLES30.GL_LINES, 0, mesh.wireframeVertexCount)
+                GLES30.glDisableVertexAttribArray(posLoc)
             } else {
+                mesh.vertices.position(0)
+                mesh.normals.position(0)
+                GLES30.glEnableVertexAttribArray(posLoc)
+                GLES30.glVertexAttribPointer(posLoc, 3, GLES30.GL_FLOAT, false, 0, mesh.vertices)
+                GLES30.glEnableVertexAttribArray(normLoc)
+                GLES30.glVertexAttribPointer(normLoc, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+                GLES30.glDisableVertexAttribArray(posLoc)
+                GLES30.glDisableVertexAttribArray(normLoc)
             }
-
-            GLES30.glDisableVertexAttribArray(posLoc)
-            GLES30.glDisableVertexAttribArray(normLoc)
         }
 
         private fun createProgram(vs: String, fs: String): Int {

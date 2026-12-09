@@ -245,7 +245,8 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
                         int dy = (py * refFrame.depthHeight) / h;
                         for (int px = 0; px < w; ++px) {
                             int dx = (px * refFrame.depthWidth) / w;
-                            priorMeters[py * w + px] = refFrame.depthMm[dy * refFrame.depthWidth + dx] * 0.001f;
+                            uint16_t rawMm = refFrame.depthMm[dy * refFrame.depthWidth + dx] & 0x1FFFu;
+                            priorMeters[py * w + px] = rawMm * 0.001f;
                         }
                     }
                     priorPtr = priorMeters.data();
@@ -297,7 +298,7 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
                         if (hasPriorDepth) {
                             int dx = (x * refFrame.depthWidth) / w;
                             int dy = (y * refFrame.depthHeight) / h;
-                            uint16_t rawMm = refFrame.depthMm[dy * refFrame.depthWidth + dx];
+                            uint16_t rawMm = refFrame.depthMm[dy * refFrame.depthWidth + dx] & 0x1FFFu;
                             if (rawMm > 80 && rawMm < 3000) {
                                 float priorM = rawMm * 0.001f;
                                 dMin = std::max(dMinGlobal, priorM - 0.08f);

@@ -263,9 +263,19 @@ PrintPrepReport mergeTwoStlWithIcp(
         const Vec3& v0 = meshA.vertices[f[0]];
         const Vec3& v1 = meshA.vertices[f[1]];
         const Vec3& v2 = meshA.vertices[f[2]];
-        markPoint(v0); markPoint(v1); markPoint(v2);
-        markPoint((v0 + v1) * 0.5f); markPoint((v1 + v2) * 0.5f); markPoint((v2 + v0) * 0.5f);
-        markPoint((v0 + v1 + v2) / 3.0f);
+        float e01 = (v1 - v0).norm();
+        float e12 = (v2 - v1).norm();
+        float e20 = (v0 - v2).norm();
+        float maxEdge = std::max({e01, e12, e20});
+        int steps = std::clamp(static_cast<int>(std::ceil(maxEdge / voxelSize)), 2, 48);
+        for (int iu = 0; iu <= steps; ++iu) {
+            float u = static_cast<float>(iu) / static_cast<float>(steps);
+            for (int iv = 0; iv <= steps - iu; ++iv) {
+                float v = static_cast<float>(iv) / static_cast<float>(steps);
+                float w = 1.0f - u - v;
+                markPoint(v0 * w + v1 * u + v2 * v);
+            }
+        }
     }
 
     // Flood-fill exterior air from (0,0,0)
