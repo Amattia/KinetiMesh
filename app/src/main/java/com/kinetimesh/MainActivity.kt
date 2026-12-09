@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Warning
@@ -154,6 +155,36 @@ private fun Scanner3DApp(filesDir: File) {
     val appScope = rememberCoroutineScope()
     var showIcpDialog by remember { mutableStateOf(false) }
     var icpMerging by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<ScanModel?>(null) }
+
+    renameTarget?.let { target ->
+        var text by remember(target.id) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text(stringResource(R.string.rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = text.isNotBlank(),
+                    onClick = {
+                        repo.renameScan(target.id, text)
+                        scans = repo.listScans()
+                        renameTarget = null
+                    }
+                ) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
 
     if (showIcpDialog) {
         val validScans = scans.filter { it.stlPath != null }
@@ -161,23 +192,23 @@ private fun Scanner3DApp(filesDir: File) {
         var idxB by remember { mutableIntStateOf(if (validScans.size > 1) 1 else 0) }
         AlertDialog(
             onDismissRequest = { if (!icpMerging) showIcpDialog = false },
-            title = { Text("Unisci 2 Scansioni (ICP)") },
+            title = { Text(stringResource(R.string.icp_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Allinea e fonde due passate (es. in piedi + capovolta) per chiudere il modello a 360°.",
+                        stringResource(R.string.icp_desc),
                         style = MaterialTheme.typography.bodySmall
                     )
                     if (validScans.size >= 2) {
-                        Text("Base (A): ${validScans[idxA].name}", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.icp_base_a, validScans[idxA].name), fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            validScans.forEachIndexed { i, s ->
+                            validScans.forEachIndexed { i, _ ->
                                 FilterChip(selected = idxA == i, onClick = { idxA = i }, label = { Text("${i + 1}") })
                             }
                         }
-                        Text("Da allineare (B): ${validScans[idxB].name}", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.icp_align_b, validScans[idxB].name), fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            validScans.forEachIndexed { i, s ->
+                            validScans.forEachIndexed { i, _ ->
                                 FilterChip(selected = idxB == i, onClick = { idxB = i }, label = { Text("${i + 1}") })
                             }
                         }
@@ -214,10 +245,10 @@ private fun Scanner3DApp(filesDir: File) {
                             }
                         }
                     }
-                ) { Text("Unisci") }
+                ) { Text(stringResource(R.string.icp_confirm)) }
             },
             dismissButton = {
-                TextButton(enabled = !icpMerging, onClick = { showIcpDialog = false }) { Text("Annulla") }
+                TextButton(enabled = !icpMerging, onClick = { showIcpDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -249,6 +280,7 @@ private fun Scanner3DApp(filesDir: File) {
                 onPrintMat = { TurntableMatGenerator.generateAndShareMatPdf(context) },
                 onOpenTutorial = { route = ScreenRoute.Tutorial },
                 onOpenIcpMerge = { showIcpDialog = true },
+                onRenameScan = { renameTarget = it },
                 onOpenScan = { route = ScreenRoute.Preview(it) },
                 onDeleteScan = {
                     repo.deleteScan(it.id)
@@ -315,6 +347,7 @@ private fun HomeScreen(
     onPrintMat: () -> Unit,
     onOpenTutorial: () -> Unit,
     onOpenIcpMerge: () -> Unit,
+    onRenameScan: (ScanModel) -> Unit,
     onOpenScan: (ScanModel) -> Unit,
     onDeleteScan: (ScanModel) -> Unit
 ) {
@@ -435,7 +468,7 @@ private fun HomeScreen(
                             )
                             if (scans.count { it.stlPath != null } >= 2) {
                                 TextButton(onClick = onOpenIcpMerge) {
-                                    Text("Unisci 2 (ICP)", color = Scan3DColors.CyanPrimary)
+                                    Text(stringResource(R.string.icp_btn), color = Scan3DColors.CyanPrimary)
                                 }
                             }
                         }
@@ -453,6 +486,7 @@ private fun HomeScreen(
                                     SavedScanCard(
                                         scan = scan,
                                         onOpen = { if (scan.stlPath != null) onOpenScan(scan) },
+                                        onRename = { onRenameScan(scan) },
                                         onDelete = { onDeleteScan(scan) }
                                     )
                                 }
@@ -512,7 +546,7 @@ private fun HomeScreen(
                             )
                             if (scans.count { it.stlPath != null } >= 2) {
                                 TextButton(onClick = onOpenIcpMerge) {
-                                    Text("Unisci 2 (ICP)", color = Scan3DColors.CyanPrimary)
+                                    Text(stringResource(R.string.icp_btn), color = Scan3DColors.CyanPrimary)
                                 }
                             }
                         }
@@ -525,6 +559,7 @@ private fun HomeScreen(
                             SavedScanCard(
                                 scan = scan,
                                 onOpen = { if (scan.stlPath != null) onOpenScan(scan) },
+                                onRename = { onRenameScan(scan) },
                                 onDelete = { onDeleteScan(scan) }
                             )
                         }
@@ -581,6 +616,7 @@ private fun EmptyScansPlaceholder() {
 private fun SavedScanCard(
     scan: ScanModel,
     onOpen: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     Card(
@@ -650,6 +686,13 @@ private fun SavedScanCard(
                         color = Scan3DColors.TextSecondary
                     )
                 }
+            }
+            IconButton(onClick = onRename) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = stringResource(R.string.rename_cd),
+                    tint = Scan3DColors.TextSecondary
+                )
             }
             IconButton(onClick = onDelete) {
                 Icon(

@@ -1,9 +1,10 @@
-﻿package com.kinetimesh.viewer
+package com.kinetimesh.viewer
 
 import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import java.io.File
@@ -92,6 +93,19 @@ class StlSurfaceView(
         }
     )
 
+    private val doubleTapDetector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                renderer.yawDeg = 35f
+                renderer.pitchDeg = 25f
+                renderer.zoom = 1.4f
+                requestRender()
+                return true
+            }
+        }
+    )
+
     init {
         setEGLContextClientVersion(3)
         renderer = StlRenderer(mesh, onWireframeChange)
@@ -100,6 +114,7 @@ class StlSurfaceView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        doubleTapDetector.onTouchEvent(event)
         scaleDetector.onTouchEvent(event)
         if (!scaleDetector.isInProgress) {
             when (event.actionMasked) {
@@ -131,6 +146,9 @@ class StlSurfaceView(
         @Volatile var zoom = 1.4f
 
         private var program = 0
+        private var gridProgram = 0
+        private var gridBuffer: FloatBuffer? = null
+        private var gridVertexCount = 0
         private val projMatrix = FloatArray(16)
         private val viewMatrix = FloatArray(16)
         private val modelMatrix = FloatArray(16)
@@ -173,6 +191,36 @@ class StlSurfaceView(
             """.trimIndent()
 
             program = createProgram(vs, fs)
+
+            val gridVs = """
+                uniform mat4 u_MVP;
+                attribute vec4 a_Pos;
+                void main() { gl_Position = u_MVP * a_Pos; }
+            """.trimIndent()
+            val gridFs = """
+                precision mediump float;
+                uniform vec4 u_Color;
+                void main() { gl_FragColor = u_Color; }
+            """.trimIndent()
+            gridProgram = createProgram(gridVs, gridFs)
+
+            // 10 mm build-plate grid (-100 mm .. +100 mm) at Z = 0
+            val lines = ArrayList<Float>()
+            val halfMm = 100f
+            val stepMm = 10f
+            var v = -halfMm
+            while (v <= halfMm + 0.1f) {
+                lines.add(v); lines.add(-halfMm); lines.add(0f)
+                lines.add(v); lines.add(halfMm); lines.add(0f)
+                lines.add(-halfMm); lines.add(v); lines.add(0f)
+                lines.add(halfMm); lines.add(v); lines.add(0f)
+                v += stepMm
+            }
+            gridVertexCount = lines.size / 3
+            gridBuffer = ByteBuffer.allocateDirect(lines.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+                for (f in lines) put(f)
+                position(0)
+            }
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -203,6 +251,19 @@ class StlSurfaceView(
 
             Matrix.multiplyMM(mvMatrix, 0, viewMatrix, 0, modelMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, mvMatrix, 0)
+
+            // Draw 10 mm build-plate grid at Z = 0
+            if (gridBuffer != null && gridVertexCount > 0) {
+                GLES30.glUseProgram(gridProgram)
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(gridProgram, "u_MVP"), 1, false, mvpMatrix, 0)
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(gridProgram, "u_Color"), 0.16f, 0.35f, 0.48f, 1.0f)
+                val gPos = GLES30.glGetAttribLocation(gridProgram, "a_Pos")
+                gridBuffer?.position(0)
+                GLES30.glEnableVertexAttribArray(gPos)
+                GLES30.glVertexAttribPointer(gPos, 3, GLES30.GL_FLOAT, false, 0, gridBuffer)
+                GLES30.glDrawArrays(GLES30.GL_LINES, 0, gridVertexCount)
+                GLES30.glDisableVertexAttribArray(gPos)
+            }
 
             GLES30.glUseProgram(program)
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "u_MVP"), 1, false, mvpMatrix, 0)

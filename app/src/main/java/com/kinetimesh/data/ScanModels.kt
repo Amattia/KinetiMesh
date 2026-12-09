@@ -1,4 +1,4 @@
-﻿package com.kinetimesh.data
+package com.kinetimesh.data
 
 import org.json.JSONObject
 import java.io.File
@@ -111,6 +111,16 @@ class ScanRepository(private val filesDir: File) {
             }
         }
         File(dir, "info.json").writeText(obj.toString(2))
+    }
+
+    fun renameScan(scanId: String, newName: String) {
+        val dir = File(scansRoot, scanId)
+        val infoFile = File(dir, "info.json")
+        if (infoFile.exists()) {
+            val obj = runCatching { JSONObject(infoFile.readText()) }.getOrNull() ?: JSONObject()
+            obj.put("name", newName.trim())
+            infoFile.writeText(obj.toString(2))
+        }
     }
 
     fun deleteScan(scanId: String) {

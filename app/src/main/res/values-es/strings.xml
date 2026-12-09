@@ -88,6 +88,24 @@
     <string name="stl_watertight_warn">Malla abierta: revisa en el slicer</string>
     <string name="stl_export_btn">Exportar / Compartir STL</string>
     <string name="stl_share_title">Exportar STL para Impresión 3D</string>
+    <string name="stl_share_3mf_title">Exportar 3MF para Impresión 3D</string>
+    <string name="stl_edit_cd">Edición Pre-Impresión</string>
+    <string name="stl_scale">Escala: %1$.2fx</string>
+    <string name="stl_trim">Corte base: %1$.1f mm</string>
+    <string name="stl_decimate">Diezmado:</string>
+    <string name="stl_decimate_off">No</string>
+    <string name="stl_apply_edit">Aplicar cambios</string>
+
+    <string name="icp_btn">Unir 2 (ICP)</string>
+    <string name="icp_title">Unir 2 Escaneos (ICP)</string>
+    <string name="icp_desc">Alinea y fusiona dos pasadas (ej. de pie + boca abajo) para cerrar el modelo 360°.</string>
+    <string name="icp_base_a">Base (A): %1$s</string>
+    <string name="icp_align_b">Alinear (B): %1$s</string>
+    <string name="icp_confirm">Unir</string>
+    <string name="cancel">Cancelar</string>
+    <string name="rename_cd">Renombrar</string>
+    <string name="rename_title">Renombrar modelo</string>
+    <string name="save">Guardar</string>
 
     <string name="mat_pdf_title">KinetiMesh — Plantilla Plato Giratorio (Radio = 90 mm)</string>
     <string name="mat_pdf_sub">Imprime en A4 al 100% (sin ajustar página) y coloca el objeto en el centro</string>

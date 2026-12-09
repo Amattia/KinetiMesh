@@ -88,6 +88,24 @@
     <string name="stl_watertight_warn">Maillage ouvert : vérifiez dans le slicer</string>
     <string name="stl_export_btn">Exporter / Partager STL</string>
     <string name="stl_share_title">Exporter STL pour Impression 3D</string>
+    <string name="stl_share_3mf_title">Exporter 3MF pour Impression 3D</string>
+    <string name="stl_edit_cd">Édition Pré-Impression</string>
+    <string name="stl_scale">Échelle : %1$.2fx</string>
+    <string name="stl_trim">Coupe base : %1$.1f mm</string>
+    <string name="stl_decimate">Décimation :</string>
+    <string name="stl_decimate_off">Non</string>
+    <string name="stl_apply_edit">Appliquer les modifications</string>
+
+    <string name="icp_btn">Fusionner 2 (ICP)</string>
+    <string name="icp_title">Fusionner 2 Scans (ICP)</string>
+    <string name="icp_desc">Aligne et fusionne deux passes (ex. debout + retourné) pour un modèle 360° fermé.</string>
+    <string name="icp_base_a">Base (A) : %1$s</string>
+    <string name="icp_align_b">À aligner (B) : %1$s</string>
+    <string name="icp_confirm">Fusionner</string>
+    <string name="cancel">Annuler</string>
+    <string name="rename_cd">Renommer</string>
+    <string name="rename_title">Renommer le modèle</string>
+    <string name="save">Enregistrer</string>
 
     <string name="mat_pdf_title">KinetiMesh — Tapis Plateau Tournant (Rayon = 90 mm)</string>
     <string name="mat_pdf_sub">Imprimez en A4 à 100% (sans mise à l\'échelle) et placez l\'objet au centre</string>

@@ -110,7 +110,7 @@ fun StlPreviewScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalIconButton(onClick = { showEditPanel = !showEditPanel }) {
-                    Icon(Icons.Default.Tune, contentDescription = "Pre-Print Edit")
+                    Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.stl_edit_cd))
                 }
                 FilledTonalIconButton(
                     onClick = {
@@ -169,7 +169,7 @@ fun StlPreviewScreen(
                         HorizontalDivider(color = Scan3DColors.BorderSubtle)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            String.format(Locale.US, "Scala: %.2fx", scaleSlider),
+                            stringResource(R.string.stl_scale, scaleSlider),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium
                         )
@@ -179,7 +179,7 @@ fun StlPreviewScreen(
                             valueRange = 0.5f..2.0f
                         )
                         Text(
-                            String.format(Locale.US, "Taglio base: %.1f mm", trimBottomMm),
+                            stringResource(R.string.stl_trim, trimBottomMm),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium
                         )
@@ -192,8 +192,12 @@ fun StlPreviewScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Decimazione:", color = Color(0xFFB0BEC5), style = MaterialTheme.typography.labelMedium)
-                            listOf(0f to "Off", 1.5f to "1.5mm", 3.0f to "3mm").forEach { (cell, lbl) ->
+                            Text(stringResource(R.string.stl_decimate), color = Color(0xFFB0BEC5), style = MaterialTheme.typography.labelMedium)
+                            listOf(
+                                0f to stringResource(R.string.stl_decimate_off),
+                                1.5f to "1.5mm",
+                                3.0f to "3mm"
+                            ).forEach { (cell, lbl) ->
                                 FilterChip(
                                     selected = decimateCellMm == cell,
                                     onClick = { decimateCellMm = cell },
@@ -243,7 +247,7 @@ fun StlPreviewScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Applica Modifiche Stampa")
+                            Text(stringResource(R.string.stl_apply_edit))
                         }
                     }
                 }
@@ -300,7 +304,7 @@ fun StlPreviewScreen(
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
                                         context.startActivity(
-                                            Intent.createChooser(share, "Esporta 3MF per Stampa 3D")
+                                            Intent.createChooser(share, context.getString(R.string.stl_share_3mf_title))
                                         )
                                     }
                                 }

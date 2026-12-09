@@ -96,6 +96,25 @@
     <string name="stl_watertight_warn">Open mesh: check in slicer</string>
     <string name="stl_export_btn">Export / Share STL</string>
     <string name="stl_share_title">Export STL for 3D Printing</string>
+    <string name="stl_share_3mf_title">Export 3MF for 3D Printing</string>
+    <string name="stl_edit_cd">Pre-Print Edit</string>
+    <string name="stl_scale">Scale: %1$.2fx</string>
+    <string name="stl_trim">Trim base: %1$.1f mm</string>
+    <string name="stl_decimate">Decimate:</string>
+    <string name="stl_decimate_off">Off</string>
+    <string name="stl_apply_edit">Apply Print Edits</string>
+
+    <!-- ICP & Rename -->
+    <string name="icp_btn">Merge 2 (ICP)</string>
+    <string name="icp_title">Merge 2 Scans (ICP)</string>
+    <string name="icp_desc">Aligns and merges two passes (e.g. upright + upside down) into a closed 360° mesh.</string>
+    <string name="icp_base_a">Base (A): %1$s</string>
+    <string name="icp_align_b">Align (B): %1$s</string>
+    <string name="icp_confirm">Merge</string>
+    <string name="cancel">Cancel</string>
+    <string name="rename_cd">Rename</string>
+    <string name="rename_title">Rename Model</string>
+    <string name="save">Save</string>
 
     <!-- Printable Mat PDF -->
     <string name="mat_pdf_title">KinetiMesh — Turntable Mat (Marker Radius = 90 mm)</string>

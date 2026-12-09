@@ -88,6 +88,24 @@
     <string name="stl_watertight_warn">Offenes Mesh: Im Slicer prüfen</string>
     <string name="stl_export_btn">STL exportieren / teilen</string>
     <string name="stl_share_title">STL für 3D-Druck exportieren</string>
+    <string name="stl_share_3mf_title">3MF für 3D-Druck exportieren</string>
+    <string name="stl_edit_cd">Druckvorbereitung</string>
+    <string name="stl_scale">Skalierung: %1$.2fx</string>
+    <string name="stl_trim">Basis kürzen: %1$.1f mm</string>
+    <string name="stl_decimate">Dezimierung:</string>
+    <string name="stl_decimate_off">Aus</string>
+    <string name="stl_apply_edit">Änderungen anwenden</string>
+
+    <string name="icp_btn">2 verbinden (ICP)</string>
+    <string name="icp_title">2 Scans verbinden (ICP)</string>
+    <string name="icp_desc">Richtet zwei Durchgänge aus und fügt sie zu einem geschlossenen 360°-Mesh zusammen.</string>
+    <string name="icp_base_a">Basis (A): %1$s</string>
+    <string name="icp_align_b">Ausrichten (B): %1$s</string>
+    <string name="icp_confirm">Verbinden</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="rename_cd">Umbenennen</string>
+    <string name="rename_title">Modell umbenennen</string>
+    <string name="save">Speichern</string>
 
     <string name="mat_pdf_title">KinetiMesh — Drehteller-Matte (Markerradius = 90 mm)</string>
     <string name="mat_pdf_sub">Auf A4 in 100% drucken (ohne Anpassung) und Objekt mittig platzieren</string>

@@ -88,6 +88,24 @@
     <string name="stl_watertight_warn">Mesh aperta: verifica nello slicer</string>
     <string name="stl_export_btn">Esporta / Condividi STL</string>
     <string name="stl_share_title">Esporta STL per Stampa 3D</string>
+    <string name="stl_share_3mf_title">Esporta 3MF per Stampa 3D</string>
+    <string name="stl_edit_cd">Modifica Pre-Stampa</string>
+    <string name="stl_scale">Scala: %1$.2fx</string>
+    <string name="stl_trim">Taglio base: %1$.1f mm</string>
+    <string name="stl_decimate">Decimazione:</string>
+    <string name="stl_decimate_off">Off</string>
+    <string name="stl_apply_edit">Applica Modifiche Stampa</string>
+
+    <string name="icp_btn">Unisci 2 (ICP)</string>
+    <string name="icp_title">Unisci 2 Scansioni (ICP)</string>
+    <string name="icp_desc">Allinea e fonde due passate (es. in piedi + capovolta) per chiudere il modello a 360°.</string>
+    <string name="icp_base_a">Base (A): %1$s</string>
+    <string name="icp_align_b">Da allineare (B): %1$s</string>
+    <string name="icp_confirm">Unisci</string>
+    <string name="cancel">Annulla</string>
+    <string name="rename_cd">Rinomina</string>
+    <string name="rename_title">Rinomina Modello</string>
+    <string name="save">Salva</string>
 
     <string name="mat_pdf_title">KinetiMesh — Tappetino Piatto Girevole (Raggio Marker = 90 mm)</string>
     <string name="mat_pdf_sub">Stampa su A4 al 100% (senza adattamento) e posiziona l\'oggetto al centro</string>

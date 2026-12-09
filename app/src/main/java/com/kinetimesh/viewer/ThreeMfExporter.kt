@@ -22,15 +22,13 @@ object ThreeMfExporter {
         val numTris = bb.int
         if (numTris <= 0 || numTris > 2_000_000 || allBytes.size < 84 + numTris * 50) return false
 
-        val vertMap = HashMap<Long, Int>(numTris)
+        data class VKey(val x: Int, val y: Int, val z: Int)
+        val vertMap = HashMap<VKey, Int>(numTris)
         val vertices = ArrayList<FloatArray>(numTris)
         val triangles = ArrayList<IntArray>(numTris)
 
-        fun quantKey(x: Float, y: Float, z: Float): Long {
-            val qx = (x * 1000f).toLong() and 0x1FFFFFL
-            val qy = (y * 1000f).toLong() and 0x1FFFFFL
-            val qz = (z * 1000f).toLong() and 0x1FFFFFL
-            return (qx shl 42) or (qy shl 21) or qz
+        fun quantKey(x: Float, y: Float, z: Float): VKey {
+            return VKey((x * 1000f).toInt(), (y * 1000f).toInt(), (z * 1000f).toInt())
         }
 
         for (i in 0 until numTris) {
