@@ -14,10 +14,14 @@ add_library(scanner3d_native SHARED
     pose_refiner.cpp
     mvs_reconstructor.h
     mvs_reconstructor.cpp
+    vulkan_mvs.h
+    vulkan_mvs.cpp
     tsdf_mesher.h
     tsdf_mesher.cpp
     mesh_print_prep.h
     mesh_print_prep.cpp
+    icp_aligner.h
+    icp_aligner.cpp
     turntable_tracker.h
     turntable_tracker.cpp
     scanner_jni.cpp

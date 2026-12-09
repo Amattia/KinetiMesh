@@ -1,9 +1,12 @@
 package com.kinetimesh.turntable
 
-import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
+import android.os.Build
 import android.util.Size
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
@@ -20,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Print
@@ -69,6 +74,18 @@ fun TurntableScanScreen(
     val manualCaptureRequested = remember { AtomicBoolean(false) }
 
     val sectors = remember { BooleanArray(36) }
+    val bleController = remember { TurntableBleController(context) }
+    val bleConnectedName by bleController.connectedName.collectAsState()
+    val bleScanning by bleController.isScanning.collectAsState()
+
+    val blePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) {
+            bleController.startScan()
+        }
+    }
+
     val writer = remember {
         ScanDatasetWriter(
             scanDir = scanDir,
@@ -80,7 +97,10 @@ fun TurntableScanScreen(
     val executor = remember { Executors.newSingleThreadExecutor() }
 
     DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
+        onDispose {
+            bleController.close()
+            executor.shutdown()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -110,6 +130,7 @@ fun TurntableScanScreen(
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                         .build()
 
+                    val calibratedIntr = java.util.concurrent.atomic.AtomicReference<FloatArray?>(null)
                     var fx = 0f; var fy = 0f; var cx = 0f; var cy = 0f
                     var lastCaptureMs = 0L
                     var directScratch: ByteBuffer? = null
@@ -118,9 +139,14 @@ fun TurntableScanScreen(
                         val w = imageProxy.width
                         val h = imageProxy.height
                         if (fx == 0f) {
-                            val f = 0.86f * max(w, h)
-                            fx = f; fy = f
-                            cx = w * 0.5f; cy = h * 0.5f
+                            val cal = calibratedIntr.get()
+                            if (cal != null) {
+                                fx = cal[0]; fy = cal[1]; cx = cal[2]; cy = cal[3]
+                            } else {
+                                val f = 0.86f * max(w, h)
+                                fx = f; fy = f
+                                cx = w * 0.5f; cy = h * 0.5f
+                            }
                         }
 
                         val yPlane = imageProxy.planes[0]
@@ -175,6 +201,7 @@ fun TurntableScanScreen(
                             if (writer.saveTurntableFrame(bytes, w, h, stride, fx, fy, cx, cy, poseData)) {
                                 sectors[sectorIdx] = true
                                 lastCaptureMs = now
+                                bleController.sendStepCommand(10)
                             }
                         }
 
@@ -192,12 +219,22 @@ fun TurntableScanScreen(
 
                     runCatching {
                         cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
+                        val camera = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
                             analysis
                         )
+                        val c2Info = Camera2CameraInfo.from(camera.cameraInfo)
+                        val cal = c2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
+                        val activeArray = c2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                        if (cal != null && cal.size >= 4 && cal[0] > 10f && activeArray != null && activeArray.width() > 0) {
+                            val scaleX = 1280f / activeArray.width().toFloat()
+                            val scaleY = 720f / activeArray.height().toFloat()
+                            calibratedIntr.set(
+                                floatArrayOf(cal[0] * scaleX, cal[1] * scaleY, cal[2] * scaleX, cal[3] * scaleY)
+                            )
+                        }
                     }
                 }, ContextCompat.getMainExecutor(ctx))
                 previewView
@@ -247,10 +284,39 @@ fun TurntableScanScreen(
                 }
             }
 
-            FilledTonalIconButton(
-                onClick = { TurntableMatGenerator.generateAndShareMatPdf(context) }
-            ) {
-                Icon(Icons.Default.Print, contentDescription = stringResource(R.string.tt_print_mat))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton(
+                    onClick = {
+                        if (bleConnectedName != null) {
+                            bleController.close()
+                        } else if (bleScanning) {
+                            bleController.stopScan()
+                        } else {
+                            val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+                            } else {
+                                arrayOf(Manifest.permission.BLUETOOTH)
+                            }
+                            val missing = perms.filter {
+                                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                            }
+                            if (missing.isEmpty()) bleController.startScan()
+                            else blePermLauncher.launch(missing.toTypedArray())
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (bleConnectedName != null) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                        contentDescription = "BLE Turntable",
+                        tint = if (bleConnectedName != null) Color(0xFF00E676) else if (bleScanning) Color(0xFF29D8FF) else Color.White
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = { TurntableMatGenerator.generateAndShareMatPdf(context) }
+                ) {
+                    Icon(Icons.Default.Print, contentDescription = stringResource(R.string.tt_print_mat))
+                }
             }
         }
 

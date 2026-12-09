@@ -43,4 +43,26 @@ void inspectMeshTopology(const TriangleMesh& mesh, PrintPrepReport& report);
  */
 bool writeBinaryStl(const TriangleMesh& mesh, const std::string& outputPath);
 
+/**
+ * Reads a binary STL file (millimeters, Z-up) and deduplicates shared vertices.
+ */
+bool readBinaryStl(const std::string& inputPath, TriangleMesh& outMesh);
+
+/**
+ * Applies fast voxel-grid vertex clustering decimation (cellSizeMm <= 0 skips).
+ */
+void decimateMesh(TriangleMesh& mesh, float cellSizeMm);
+
+/**
+ * Edits an existing STL in-place or to outputPath: trims bottom Z (mm),
+ * scales uniformly, optionally decimates, and re-seals watertightness.
+ */
+PrintPrepReport editExistingStl(
+    const std::string& inputPath,
+    const std::string& outputPath,
+    float scaleMultiplier,
+    float trimBottomMm,
+    float decimateCellMm
+);
+
 } // namespace s3d

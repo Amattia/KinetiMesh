@@ -1,0 +1,231 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+struct SrcViewParam {
+    vec4 intr;       // fx, fy, cx, cy
+    vec4 r0;         // R_rel row 0 (xyz)
+    vec4 r1;         // R_rel row 1 (xyz)
+    vec4 r2;         // R_rel row 2 (xyz)
+    vec4 t_rel;      // t_rel (xyz)
+    ivec4 dims;      // srcW, srcH, bufferByteOffset, reserved
+};
+
+layout(std430, binding = 0) readonly buffer RefLumaBuf {
+    uint refPacked[];
+};
+
+layout(std430, binding = 1) readonly buffer SrcLumaBuf {
+    uint srcPacked[];
+};
+
+layout(std430, binding = 2) readonly buffer ParamsBuf {
+    int refW;
+    int refH;
+    int numPlanes;
+    int patchR;
+    vec4 refIntr;        // fx, fy, cx, cy
+    vec4 objCenter;      // xyz, objectRadius in w
+    vec4 depthBounds;    // dMinGlobal, dMaxGlobal, minZncc, numSrcViews (float)
+    vec4 refCamPos;      // xyz
+    vec4 refR0;
+    vec4 refR1;
+    vec4 refR2;
+    SrcViewParam srcViews[5];
+};
+
+layout(std430, binding = 3) writeonly buffer OutDepthBuf {
+    float outDepth[];
+};
+
+layout(std430, binding = 4) writeonly buffer OutConfBuf {
+    float outConf[];
+};
+
+float readByte(uint packedVal, uint byteIdx) {
+    return float((packedVal >> (byteIdx * 8u)) & 0xFFu);
+}
+
+float readRef(int x, int y) {
+    uint idx = uint(y * refW + x);
+    return readByte(refPacked[idx >> 2u], idx & 3u);
+}
+
+float readSrcByte(int offsetBytes, int x, int y, int w) {
+    uint idx = uint(offsetBytes + y * w + x);
+    return readByte(srcPacked[idx >> 2u], idx & 3u);
+}
+
+float sampleSrcBilinear(int vIdx, float x, float y) {
+    int w = srcViews[vIdx].dims.x;
+    int h = srcViews[vIdx].dims.y;
+    int off = srcViews[vIdx].dims.z;
+    int x0 = int(floor(x));
+    int y0 = int(floor(y));
+    if (x0 < 0 || y0 < 0 || x0 >= w - 1 || y0 >= h - 1) return -1.0;
+    float fx = x - float(x0);
+    float fy = y - float(y0);
+    float p00 = readSrcByte(off, x0, y0, w);
+    float p10 = readSrcByte(off, x0 + 1, y0, w);
+    float p01 = readSrcByte(off, x0, y0 + 1, w);
+    float p11 = readSrcByte(off, x0 + 1, y0 + 1, w);
+    return mix(mix(p00, p10, fx), mix(p01, p11, fx), fy);
+}
+
+float computeZncc(int rx, int ry, float depth, int vIdx) {
+    int side = 2 * patchR + 1;
+    int count = side * side;
+    float refVals[49];
+    float srcVals[49];
+    float sumR = 0.0;
+    float sumS = 0.0;
+    int k = 0;
+
+    vec4 sIntr = srcViews[vIdx].intr;
+    mat3 R_rel = mat3(
+        srcViews[vIdx].r0.xyz,
+        srcViews[vIdx].r1.xyz,
+        srcViews[vIdx].r2.xyz
+    );
+    // Note: GLSL mat3 constructor takes columns; transpose if rows were packed:
+    vec3 row0 = srcViews[vIdx].r0.xyz;
+    vec3 row1 = srcViews[vIdx].r1.xyz;
+    vec3 row2 = srcViews[vIdx].r2.xyz;
+    vec3 t_rel = srcViews[vIdx].t_rel.xyz;
+
+    for (int dy = -patchR; dy <= patchR; ++dy) {
+        for (int dx = -patchR; dx <= patchR; ++dx) {
+            int px = rx + dx;
+            int py = ry + dy;
+            float vr = readRef(px, py);
+            vec3 pRef = vec3(
+                (float(px) - refIntr.z) * depth / refIntr.x,
+                (float(py) - refIntr.w) * depth / refIntr.y,
+                depth
+            );
+            vec3 pSrc = vec3(
+                dot(row0, pRef) + t_rel.x,
+                dot(row1, pRef) + t_rel.y,
+                dot(row2, pRef) + t_rel.z
+            );
+            if (pSrc.z <= 0.05) return -1.0;
+
+            float sx = sIntr.x * (pSrc.x / pSrc.z) + sIntr.z;
+            float sy = sIntr.y * (pSrc.y / pSrc.z) + sIntr.w;
+            float vs = sampleSrcBilinear(vIdx, sx, sy);
+            if (vs < 0.0) return -1.0;
+
+            refVals[k] = vr;
+            srcVals[k] = vs;
+            sumR += vr;
+            sumS += vs;
+            k++;
+        }
+    }
+
+    float meanR = sumR / float(count);
+    float meanS = sumS / float(count);
+    float num = 0.0, denR = 0.0, denS = 0.0;
+    for (int i = 0; i < count; ++i) {
+        float dr = refVals[i] - meanR;
+        float ds = srcVals[i] - meanS;
+        num += dr * ds;
+        denR += dr * dr;
+        denS += ds * ds;
+    }
+    float denom = sqrt(denR * denS);
+    return (denom > 15.0) ? (num / denom) : -1.0;
+}
+
+void main() {
+    int x = int(gl_GlobalInvocationID.x);
+    int y = int(gl_GlobalInvocationID.y);
+    if (x < patchR + 1 || y < patchR + 1 || x >= refW - patchR - 1 || y >= refH - patchR - 1) {
+        if (x < refW && y < refH) {
+            int outIdx = y * refW + x;
+            outDepth[outIdx] = 0.0;
+            outConf[outIdx] = 0.0;
+        }
+        return;
+    }
+
+    int outIdx = y * refW + x;
+
+    // Bounding sphere ray-cull
+    vec3 rayCam = normalize(vec3(
+        (float(x) - refIntr.z) / refIntr.x,
+        (float(y) - refIntr.w) / refIntr.y,
+        1.0
+    ));
+    vec3 rayWorld = vec3(
+        dot(refR0.xyz, rayCam),
+        dot(refR1.xyz, rayCam),
+        dot(refR2.xyz, rayCam)
+    );
+    vec3 oc = objCenter.xyz - refCamPos.xyz;
+    float proj = dot(oc, rayWorld);
+    if (proj <= 0.0) {
+        outDepth[outIdx] = 0.0;
+        outConf[outIdx] = 0.0;
+        return;
+    }
+    float perp2 = dot(oc, oc) - proj * proj;
+    float maxR = objCenter.w * 1.35;
+    if (perp2 > maxR * maxR) {
+        outDepth[outIdx] = 0.0;
+        outConf[outIdx] = 0.0;
+        return;
+    }
+
+    int nViews = int(depthBounds.w);
+    float dMin = depthBounds.x;
+    float dMax = depthBounds.y;
+    float minZncc = depthBounds.z;
+
+    float bestScore = -1.0;
+    int bestIdx = -1;
+    float prevScore = -1.0;
+    float nextScore = -1.0;
+    float bestPrev = -1.0;
+
+    for (int p = 0; p < numPlanes; ++p) {
+        float t = float(p) / float(max(1, numPlanes - 1));
+        float candDepth = mix(dMin, dMax, t);
+
+        float top1 = -1.0;
+        float top2 = -1.0;
+        int valid = 0;
+        for (int v = 0; v < nViews; ++v) {
+            float s = computeZncc(x, y, candDepth, v);
+            if (s > top1) { top2 = top1; top1 = s; }
+            else if (s > top2) { top2 = s; }
+            if (s > 0.0) valid++;
+        }
+        float agg = (top2 > -0.5) ? 0.5 * (top1 + top2) : top1;
+
+        if (p == bestIdx + 1) nextScore = agg;
+        if (valid >= 1 && agg > bestScore) {
+            bestPrev = prevScore;
+            bestScore = agg;
+            bestIdx = p;
+            nextScore = -1.0;
+        }
+        prevScore = agg;
+    }
+
+    if (bestIdx >= 0 && bestScore >= minZncc) {
+        float refinedIdx = float(bestIdx);
+        if (bestIdx > 0 && bestIdx < numPlanes - 1 && bestPrev > -0.5 && nextScore > -0.5) {
+            float denom = 2.0 * (bestPrev - 2.0 * bestScore + nextScore);
+            if (abs(denom) > 1e-5) {
+                refinedIdx += clamp((bestPrev - nextScore) / denom, -0.5, 0.5);
+            }
+        }
+        float t = refinedIdx / float(max(1, numPlanes - 1));
+        outDepth[outIdx] = mix(dMin, dMax, t);
+        outConf[outIdx] = clamp(bestScore, 0.0, 1.0);
+    } else {
+        outDepth[outIdx] = 0.0;
+        outConf[outIdx] = 0.0;
+    }
+}

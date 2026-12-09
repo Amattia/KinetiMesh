@@ -311,4 +311,190 @@ bool writeBinaryStl(const TriangleMesh& mesh, const std::string& outputPath) {
     return true;
 }
 
+bool readBinaryStl(const std::string& inputPath, TriangleMesh& outMesh) {
+    outMesh.vertices.clear();
+    outMesh.faces.clear();
+    FILE* f = std::fopen(inputPath.c_str(), "rb");
+    if (!f) return false;
+
+    uint8_t header[80];
+    if (std::fread(header, 1, 80, f) != 80) {
+        std::fclose(f);
+        return false;
+    }
+    uint32_t numTris = 0;
+    if (std::fread(&numTris, sizeof(uint32_t), 1, f) != 1 || numTris == 0 || numTris > 3000000) {
+        std::fclose(f);
+        return false;
+    }
+
+    struct VKey {
+        int32_t x, y, z;
+        bool operator==(const VKey& o) const { return x == o.x && y == o.y && z == o.z; }
+    };
+    struct VKeyHash {
+        size_t operator()(const VKey& k) const {
+            return static_cast<size_t>(k.x) * 73856093u ^
+                   static_cast<size_t>(k.y) * 19349663u ^
+                   static_cast<size_t>(k.z) * 83492791u;
+        }
+    };
+
+    std::unordered_map<VKey, uint32_t, VKeyHash> vertMap;
+    vertMap.reserve(numTris);
+    outMesh.faces.reserve(numTris);
+
+    for (uint32_t i = 0; i < numTris; ++i) {
+        float buf[12];
+        uint16_t attr;
+        if (std::fread(buf, sizeof(float), 12, f) != 12 || std::fread(&attr, sizeof(uint16_t), 1, f) != 1) {
+            break;
+        }
+        std::array<uint32_t, 3> tri{};
+        for (int k = 0; k < 3; ++k) {
+            float vx = buf[3 + k * 3 + 0];
+            float vy = buf[3 + k * 3 + 1];
+            float vz = buf[3 + k * 3 + 2];
+            VKey key{
+                static_cast<int32_t>(std::llround(vx * 1000.0)),
+                static_cast<int32_t>(std::llround(vy * 1000.0)),
+                static_cast<int32_t>(std::llround(vz * 1000.0))
+            };
+            auto it = vertMap.find(key);
+            if (it != vertMap.end()) {
+                tri[k] = it->second;
+            } else {
+                uint32_t idx = static_cast<uint32_t>(outMesh.vertices.size());
+                outMesh.vertices.push_back({vx, vy, vz});
+                vertMap[key] = idx;
+                tri[k] = idx;
+            }
+        }
+        if (tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0]) {
+            outMesh.faces.push_back(tri);
+        }
+    }
+
+    std::fclose(f);
+    return !outMesh.faces.empty();
+}
+
+void decimateMesh(TriangleMesh& mesh, float cellSizeMm) {
+    if (cellSizeMm <= 0.05f || mesh.faces.empty()) return;
+
+    struct CellKey {
+        int32_t x, y, z;
+        bool operator==(const CellKey& o) const { return x == o.x && y == o.y && z == o.z; }
+    };
+    struct CellHash {
+        size_t operator()(const CellKey& k) const {
+            return static_cast<size_t>(k.x) * 73856093u ^
+                   static_cast<size_t>(k.y) * 19349663u ^
+                   static_cast<size_t>(k.z) * 83492791u;
+        }
+    };
+
+    std::unordered_map<CellKey, uint32_t, CellHash> cellMap;
+    std::vector<Vec3> accumPos;
+    std::vector<int> accumCount;
+    std::vector<uint32_t> vertRemap(mesh.vertices.size());
+
+    for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const Vec3& v = mesh.vertices[i];
+        CellKey ck{
+            static_cast<int32_t>(std::floor(v.x / cellSizeMm)),
+            static_cast<int32_t>(std::floor(v.y / cellSizeMm)),
+            static_cast<int32_t>(std::floor(v.z / cellSizeMm))
+        };
+        auto it = cellMap.find(ck);
+        if (it != cellMap.end()) {
+            uint32_t cid = it->second;
+            accumPos[cid] += v;
+            accumCount[cid]++;
+            vertRemap[i] = cid;
+        } else {
+            uint32_t cid = static_cast<uint32_t>(accumPos.size());
+            cellMap[ck] = cid;
+            accumPos.push_back(v);
+            accumCount.push_back(1);
+            vertRemap[i] = cid;
+        }
+    }
+
+    std::vector<Vec3> newVerts(accumPos.size());
+    for (size_t i = 0; i < accumPos.size(); ++i) {
+        newVerts[i] = accumPos[i] / static_cast<float>(accumCount[i]);
+    }
+
+    std::vector<std::array<uint32_t, 3>> newFaces;
+    newFaces.reserve(mesh.faces.size());
+    for (const auto& f : mesh.faces) {
+        uint32_t a = vertRemap[f[0]];
+        uint32_t b = vertRemap[f[1]];
+        uint32_t c = vertRemap[f[2]];
+        if (a != b && b != c && c != a) {
+            newFaces.push_back({a, b, c});
+        }
+    }
+
+    mesh.vertices.swap(newVerts);
+    mesh.faces.swap(newFaces);
+    compactMesh(mesh);
+}
+
+PrintPrepReport editExistingStl(
+    const std::string& inputPath,
+    const std::string& outputPath,
+    float scaleMultiplier,
+    float trimBottomMm,
+    float decimateCellMm
+) {
+    PrintPrepReport rep;
+    TriangleMesh mesh;
+    if (!readBinaryStl(inputPath, mesh)) return rep;
+
+    if (trimBottomMm > 0.05f) {
+        std::vector<std::array<uint32_t, 3>> kept;
+        kept.reserve(mesh.faces.size());
+        for (const auto& f : mesh.faces) {
+            if (mesh.vertices[f[0]].z >= trimBottomMm &&
+                mesh.vertices[f[1]].z >= trimBottomMm &&
+                mesh.vertices[f[2]].z >= trimBottomMm) {
+                kept.push_back(f);
+            }
+        }
+        if (!kept.empty()) {
+            mesh.faces.swap(kept);
+            compactMesh(mesh);
+        }
+    }
+
+    if (decimateCellMm > 0.05f) {
+        decimateMesh(mesh, decimateCellMm);
+    }
+
+    keepLargestComponent(mesh);
+    sealBoundaryLoops(mesh);
+
+    float s = std::clamp(scaleMultiplier, 0.1f, 5.0f);
+    BoundingBox bb;
+    for (auto& v : mesh.vertices) {
+        v *= s;
+        bb.expand(v);
+    }
+    Vec3 c = bb.center();
+    float minZ = bb.min.z;
+    for (auto& v : mesh.vertices) {
+        v.x -= c.x;
+        v.y -= c.y;
+        v.z -= minZ;
+    }
+
+    inspectMeshTopology(mesh, rep);
+    if (!writeBinaryStl(mesh, outputPath)) {
+        rep.triangleCount = 0;
+    }
+    return rep;
+}
+
 } // namespace s3d

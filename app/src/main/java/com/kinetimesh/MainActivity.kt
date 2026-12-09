@@ -45,8 +45,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kinetimesh.ar.ArScanScreen
+import com.kinetimesh.data.ReconstructionReport
 import com.kinetimesh.data.ScanModel
 import com.kinetimesh.data.ScanRepository
+import com.kinetimesh.nativebridge.NativeScanner
 import com.kinetimesh.service.ReconstructionService
 import com.kinetimesh.turntable.TurntableMatGenerator
 import com.kinetimesh.turntable.TurntableScanScreen
@@ -55,6 +57,9 @@ import com.kinetimesh.ui.Scan3DColors
 import com.kinetimesh.ui.Scan3DTheme
 import com.kinetimesh.ui.SplashScreen
 import com.kinetimesh.viewer.StlPreviewScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private sealed class ScreenRoute {
@@ -146,6 +151,76 @@ private fun Scanner3DApp(filesDir: File) {
     }
 
     val prefs = remember { context.getSharedPreferences("kinetimesh_prefs", Context.MODE_PRIVATE) }
+    val appScope = rememberCoroutineScope()
+    var showIcpDialog by remember { mutableStateOf(false) }
+    var icpMerging by remember { mutableStateOf(false) }
+
+    if (showIcpDialog) {
+        val validScans = scans.filter { it.stlPath != null }
+        var idxA by remember { mutableIntStateOf(0) }
+        var idxB by remember { mutableIntStateOf(if (validScans.size > 1) 1 else 0) }
+        AlertDialog(
+            onDismissRequest = { if (!icpMerging) showIcpDialog = false },
+            title = { Text("Unisci 2 Scansioni (ICP)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Allinea e fonde due passate (es. in piedi + capovolta) per chiudere il modello a 360°.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (validScans.size >= 2) {
+                        Text("Base (A): ${validScans[idxA].name}", fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            validScans.forEachIndexed { i, s ->
+                                FilterChip(selected = idxA == i, onClick = { idxA = i }, label = { Text("${i + 1}") })
+                            }
+                        }
+                        Text("Da allineare (B): ${validScans[idxB].name}", fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            validScans.forEachIndexed { i, s ->
+                                FilterChip(selected = idxB == i, onClick = { idxB = i }, label = { Text("${i + 1}") })
+                            }
+                        }
+                    }
+                    if (icpMerging) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !icpMerging && validScans.size >= 2 && idxA != idxB,
+                    onClick = {
+                        val sA = validScans[idxA]
+                        val sB = validScans[idxB]
+                        icpMerging = true
+                        appScope.launch {
+                            val outDir = repo.createNewScanDir()
+                            val outStl = File(outDir, "model.stl")
+                            val json = withContext(Dispatchers.Default) {
+                                NativeScanner.nativeMergeStlsIcp(sA.stlPath!!, sB.stlPath!!, outStl.absolutePath)
+                            }
+                            val rep = ReconstructionReport.fromJson(json)
+                            if (rep.success) {
+                                repo.saveScanInfo(outDir, "ICP ${sA.name} + ${sB.name}", sA.frameCount + sB.frameCount, rep)
+                                scans = repo.listScans()
+                                showIcpDialog = false
+                                icpMerging = false
+                                val created = scans.firstOrNull { it.stlPath == outStl.absolutePath }
+                                if (created != null) route = ScreenRoute.Preview(created)
+                            } else {
+                                outDir.deleteRecursively()
+                                icpMerging = false
+                            }
+                        }
+                    }
+                ) { Text("Unisci") }
+            },
+            dismissButton = {
+                TextButton(enabled = !icpMerging, onClick = { showIcpDialog = false }) { Text("Annulla") }
+            }
+        )
+    }
 
     when (val r = route) {
         is ScreenRoute.Splash -> {
@@ -173,6 +248,7 @@ private fun Scanner3DApp(filesDir: File) {
                 onNewTurntableScan = { startNewScan(turntable = true) },
                 onPrintMat = { TurntableMatGenerator.generateAndShareMatPdf(context) },
                 onOpenTutorial = { route = ScreenRoute.Tutorial },
+                onOpenIcpMerge = { showIcpDialog = true },
                 onOpenScan = { route = ScreenRoute.Preview(it) },
                 onDeleteScan = {
                     repo.deleteScan(it.id)
@@ -238,6 +314,7 @@ private fun HomeScreen(
     onNewTurntableScan: () -> Unit,
     onPrintMat: () -> Unit,
     onOpenTutorial: () -> Unit,
+    onOpenIcpMerge: () -> Unit,
     onOpenScan: (ScanModel) -> Unit,
     onDeleteScan: (ScanModel) -> Unit
 ) {
@@ -345,12 +422,23 @@ private fun HomeScreen(
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.home_saved_header, scans.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Scan3DColors.TextSecondary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(R.string.home_saved_header, scans.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Scan3DColors.TextSecondary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (scans.count { it.stlPath != null } >= 2) {
+                                TextButton(onClick = onOpenIcpMerge) {
+                                    Text("Unisci 2 (ICP)", color = Scan3DColors.CyanPrimary)
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                         if (scans.isEmpty()) {
                             EmptyScansPlaceholder()
@@ -411,12 +499,23 @@ private fun HomeScreen(
 
                     item {
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.home_saved_header, scans.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Scan3DColors.TextSecondary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                stringResource(R.string.home_saved_header, scans.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Scan3DColors.TextSecondary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (scans.count { it.stlPath != null } >= 2) {
+                                TextButton(onClick = onOpenIcpMerge) {
+                                    Text("Unisci 2 (ICP)", color = Scan3DColors.CyanPrimary)
+                                }
+                            }
+                        }
                     }
 
                     if (scans.isEmpty()) {

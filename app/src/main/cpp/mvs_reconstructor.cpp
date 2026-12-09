@@ -1,4 +1,5 @@
 #include "mvs_reconstructor.h"
+#include "vulkan_mvs.h"
 #include <algorithm>
 #include <cmath>
 #include <thread>
@@ -156,8 +157,8 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
     std::vector<DepthMap> depthMaps(N);
     if (N < 2) return depthMaps;
 
-    // Probe Vulkan availability (used for telemetry / future GPU shader dispatch)
-    (void)config.useVulkanIfAvailable;
+    VulkanMvsRunner vulkanRunner;
+    bool vulkanReady = config.useVulkanIfAvailable && vulkanRunner.init();
 
     int ds = std::max(1, config.downsampleFactor);
     int numThreads = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
@@ -234,6 +235,29 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
             int patchR = config.patchRadius;
             int planes = std::max(16, config.numDepthPlanes);
 
+            bool gpuDone = false;
+            if (vulkanReady && !hasPriorDepth && srcViews.size() <= 5) {
+                std::vector<VulkanSrcView> vkSrcs;
+                vkSrcs.reserve(srcViews.size());
+                for (const auto& sv : srcViews) {
+                    VulkanSrcView vs;
+                    vs.width = sv.w;
+                    vs.height = sv.h;
+                    vs.intr = {sv.w, sv.h, sv.K.m[0], sv.K.m[4], sv.K.m[2], sv.K.m[5]};
+                    vs.R_rel = sv.R_rel;
+                    vs.t_rel = sv.t_rel;
+                    vs.luma = sv.luma.data();
+                    vkSrcs.push_back(vs);
+                }
+                gpuDone = vulkanRunner.computeDepthMap(
+                    w, h, refDown.data(), refIntr, refFrame.pose,
+                    dataset.objectCenter, dataset.objectRadius,
+                    dMinGlobal, dMaxGlobal, planes, patchR, config.minZncc,
+                    vkSrcs, dm.depthMeters, dm.confidence
+                );
+            }
+
+            if (!gpuDone) {
             std::atomic<int> nextRow{patchR + 1};
             auto worker = [&]() {
                 std::vector<float> scores(planes);
@@ -325,6 +349,7 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
             std::vector<std::thread> pool;
             for (int t = 0; t < numThreads; ++t) pool.emplace_back(worker);
             for (auto& th : pool) th.join();
+            }
         }
 
         depthMaps[refIdx] = std::move(dm);

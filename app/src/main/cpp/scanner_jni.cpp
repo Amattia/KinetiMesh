@@ -9,6 +9,7 @@
 #include "mvs_reconstructor.h"
 #include "tsdf_mesher.h"
 #include "mesh_print_prep.h"
+#include "icp_aligner.h"
 #include "turntable_tracker.h"
 
 #define LOG_TAG "Scanner3DNative"
@@ -204,6 +205,53 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
          prepReport.isWatertight ? 1 : 0);
 
     return env->NewStringUTF(buildReportJson(true, prepReport, poseStats, "").c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_kinetimesh_nativebridge_NativeScanner_nativeEditStl(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring jInputStlPath,
+    jstring jOutputStlPath,
+    jfloat scaleMultiplier,
+    jfloat trimBottomMm,
+    jfloat decimateCellMm
+) {
+    const char* cIn = env->GetStringUTFChars(jInputStlPath, nullptr);
+    const char* cOut = env->GetStringUTFChars(jOutputStlPath, nullptr);
+    std::string inPath(cIn ? cIn : "");
+    std::string outPath(cOut ? cOut : "");
+    if (cIn) env->ReleaseStringUTFChars(jInputStlPath, cIn);
+    if (cOut) env->ReleaseStringUTFChars(jOutputStlPath, cOut);
+
+    s3d::PoseRefineStats emptyPose;
+    auto rep = s3d::editExistingStl(inPath, outPath, scaleMultiplier, trimBottomMm, decimateCellMm);
+    bool ok = rep.triangleCount > 0;
+    return env->NewStringUTF(buildReportJson(ok, rep, emptyPose, ok ? "" : "Impossibile modificare STL").c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_kinetimesh_nativebridge_NativeScanner_nativeMergeStlsIcp(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring jStlAPath,
+    jstring jStlBPath,
+    jstring jOutputStlPath
+) {
+    const char* cA = env->GetStringUTFChars(jStlAPath, nullptr);
+    const char* cB = env->GetStringUTFChars(jStlBPath, nullptr);
+    const char* cOut = env->GetStringUTFChars(jOutputStlPath, nullptr);
+    std::string pathA(cA ? cA : "");
+    std::string pathB(cB ? cB : "");
+    std::string outPath(cOut ? cOut : "");
+    if (cA) env->ReleaseStringUTFChars(jStlAPath, cA);
+    if (cB) env->ReleaseStringUTFChars(jStlBPath, cB);
+    if (cOut) env->ReleaseStringUTFChars(jOutputStlPath, cOut);
+
+    s3d::PoseRefineStats emptyPose;
+    auto rep = s3d::mergeTwoStlWithIcp(pathA, pathB, outPath);
+    bool ok = rep.triangleCount > 0;
+    return env->NewStringUTF(buildReportJson(ok, rep, emptyPose, ok ? "" : "Fusione ICP fallita").c_str());
 }
 
 } // extern "C"

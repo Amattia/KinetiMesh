@@ -1,4 +1,4 @@
-﻿package com.kinetimesh.nativebridge
+package com.kinetimesh.nativebridge
 
 import java.nio.ByteBuffer
 
@@ -40,5 +40,19 @@ object NativeScanner {
         clipBasePlane: Boolean,
         basePlaneY: Float,
         progressCallback: ReconstructionProgressCallback?
+    ): String
+
+    external fun nativeEditStl(
+        inputStlPath: String,
+        outputStlPath: String,
+        scaleMultiplier: Float,
+        trimBottomMm: Float,
+        decimateCellMm: Float
+    ): String
+
+    external fun nativeMergeStlsIcp(
+        stlAPath: String,
+        stlBPath: String,
+        outputStlPath: String
     ): String
 }
