@@ -91,6 +91,7 @@ fun ArScanScreen(
     var showGuideDialog by remember { mutableStateOf(false) }
     val manualCaptureRequested = remember { AtomicBoolean(false) }
     val lockCenterRequested = remember { AtomicBoolean(false) }
+    val recenterRequested = remember { AtomicBoolean(false) }
 
     val dome = remember { CoverageDome() }
     var writer by remember { mutableStateOf<ScanDatasetWriter?>(null) }
@@ -101,13 +102,9 @@ fun ArScanScreen(
                 val cfg = Config(this).apply {
                     planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
                     focusMode = Config.FocusMode.AUTO
-                    depthMode = if (isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
-                        Config.DepthMode.AUTOMATIC
-                    } else if (isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY)) {
-                        Config.DepthMode.RAW_DEPTH_ONLY
-                    } else {
-                        Config.DepthMode.DISABLED
-                    }
+                    // Disable ARCore monocular depth net: MVS computes true multi-view metric depth offline,
+                    // while disabling DepthMode avoids spherical_rectifier RET_CHECK errors & keeps VIO 60fps smooth!
+                    depthMode = Config.DepthMode.DISABLED
                     updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 }
                 configure(cfg)
@@ -127,6 +124,7 @@ fun ArScanScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { writer?.closeAnchors() }
             runCatching { arSession?.close() }
         }
     }
@@ -168,6 +166,7 @@ fun ArScanScreen(
                             getAutoCapture = { autoCapture },
                             consumeManualTrigger = { manualCaptureRequested.getAndSet(false) },
                             consumeLockCenterTrigger = { lockCenterRequested.getAndSet(false) },
+                            consumeRecenterTrigger = { recenterRequested.getAndSet(false) },
                             onTelemetry = { t, curWriter ->
                                 mainHandler.post {
                                     telemetry = t
@@ -257,6 +256,18 @@ fun ArScanScreen(
                         )
                     }
                 }
+                if (telemetry.hasTargetLocked) {
+                    IconButton(
+                        onClick = { recenterRequested.set(true) },
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Default.CenterFocusStrong,
+                            contentDescription = stringResource(R.string.ar_lock_center),
+                            tint = Color(0xFF00E5FF)
+                        )
+                    }
+                }
                 IconButton(
                     onClick = { showGuideDialog = true },
                     modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape)
@@ -322,12 +333,12 @@ fun ArScanScreen(
                 )
                 Spacer(Modifier.height(6.dp))
 
-                // Tappable 3-phase stepper: 1. Basso • 2. Medio • 3. Alto (locked phase, user can switch anytime)
+                // Tappable 3-phase stepper: 1. Centro -> 2. Basso -> 3. Alto (locked phase, user can switch anytime)
                 if (guidance != null) {
                     val counts = guidance.ringCapturedCounts
                     val levelSpecs = listOf(
-                        Triple(0, stringResource(R.string.ar_phase_1), counts.getOrElse(0) { 0 }),
-                        Triple(1, stringResource(R.string.ar_phase_2), counts.getOrElse(1) { 0 }),
+                        Triple(1, stringResource(R.string.ar_phase_1), counts.getOrElse(1) { 0 }),
+                        Triple(0, stringResource(R.string.ar_phase_2), counts.getOrElse(0) { 0 }),
                         Triple(2, stringResource(R.string.ar_phase_3), counts.getOrElse(2) { 0 })
                     )
                     Row(
@@ -852,6 +863,7 @@ private class ArCameraGlRenderer(
     private val getAutoCapture: () -> Boolean,
     private val consumeManualTrigger: () -> Boolean,
     private val consumeLockCenterTrigger: () -> Boolean,
+    private val consumeRecenterTrigger: () -> Boolean,
     private val onTelemetry: (telemetry: ArUiTelemetry, writer: ScanDatasetWriter?) -> Unit,
     private val dome: CoverageDome,
     private val scanDir: File
@@ -867,6 +879,7 @@ private class ArCameraGlRenderer(
     private var viewHeight = 1
 
     private var objectCenter: FloatArray? = null
+    private var targetAnchor: Anchor? = null
     private var estimatedRadius = 0.25f
     private var basePlaneY = -0.15f
     private var hasDetectedPlane = false
@@ -1038,37 +1051,69 @@ private class ArCameraGlRenderer(
             }
         }
 
-        // Lock object center when requested (distance-safe, with automatic radius & live ray refinement!)
-        if (consumeLockCenterTrigger() && objectCenter == null) {
+        // Keep objectCenter glued to ARCore's live Anchor pose so SLAM loop-closures NEVER drift/detach it!
+        val curAnchor = targetAnchor
+        if (curAnchor != null && curAnchor.trackingState == TrackingState.TRACKING) {
+            val ap = curAnchor.pose.translation
+            objectCenter = floatArrayOf(ap[0], ap[1], ap[2])
+        }
+
+        // Helper to compute object center from current reticle aim (pushing front-face hit inward into object center!)
+        fun computeAimedCenter(): Pair<FloatArray, Boolean> {
+            val hits = frame.hitTest(viewWidth * 0.5f, viewHeight * 0.5f)
+            val nearHits = hits.filter { it.distance in 0.22f..1.35f }
+            val plHit = nearHits.firstOrNull {
+                val tr = it.trackable
+                tr is Plane && tr.trackingState == TrackingState.TRACKING && tr.isPoseInPolygon(it.hitPose)
+            } ?: nearHits.firstOrNull { it.trackable is Plane }
+            val ptHit = nearHits.firstOrNull { it.trackable is DepthPoint || it.trackable is Point }
+
             val pos = cam.pose.translation
             val fwd = cam.pose.zAxis // ARCore camera looks along -zAxis
-            val center = if (pointHit != null && pointHit.distance in 0.22f..1.20f) {
-                // Prefer direct hit on the object itself when close
-                val p = pointHit.hitPose
-                estimatedRadius = (pointHit.distance * 0.45f).coerceIn(0.14f, 0.45f)
-                basePlaneY = planeHit?.hitPose?.ty() ?: (p.ty() - estimatedRadius)
-                hasDetectedPlane = (planeHit != null && planeHit.hitPose.ty() < p.ty() - 0.03f)
-                floatArrayOf(p.tx(), p.ty(), p.tz())
-            } else if (planeHit != null) {
-                val p = planeHit.hitPose
-                estimatedRadius = (planeHit.distance * 0.45f).coerceIn(0.14f, 0.45f)
+            return if (ptHit != null && ptHit.distance in 0.22f..1.20f) {
+                val p = ptHit.hitPose
+                // Push front-surface hit slightly inward along sightline so focus sits INSIDE object center!
+                val inward = (ptHit.distance * 0.20f).coerceIn(0.06f, 0.14f)
+                val cx = p.tx() - fwd[0] * inward
+                val cy = p.ty() - fwd[1] * inward
+                val cz = p.tz() - fwd[2] * inward
+                estimatedRadius = ((ptHit.distance + inward) * 0.44f).coerceIn(0.14f, 0.45f)
+                basePlaneY = plHit?.hitPose?.ty() ?: (cy - estimatedRadius)
+                hasDetectedPlane = (plHit != null && plHit.hitPose.ty() < cy - 0.04f)
+                floatArrayOf(cx, cy, cz) to true
+            } else if (plHit != null) {
+                val p = plHit.hitPose
+                estimatedRadius = (plHit.distance * 0.44f).coerceIn(0.14f, 0.45f)
                 basePlaneY = p.ty()
                 hasDetectedPlane = true
-                floatArrayOf(p.tx(), p.ty() + estimatedRadius * 0.55f, p.tz())
+                floatArrayOf(p.tx(), p.ty() + estimatedRadius * 0.55f, p.tz()) to true
             } else {
-                // Clean fallback: 55 cm in front of camera, refined automatically as user walks!
-                val d = 0.55f
+                val d = 0.60f
                 estimatedRadius = 0.25f
                 val cx = pos[0] - fwd[0] * d
                 val cy = pos[1] - fwd[1] * d
                 val cz = pos[2] - fwd[2] * d
                 basePlaneY = cy - estimatedRadius
                 hasDetectedPlane = false
-                floatArrayOf(cx, cy, cz)
+                floatArrayOf(cx, cy, cz) to false
             }
+        }
+
+        fun attachAnchorAt(center: FloatArray) {
+            runCatching { targetAnchor?.detach() }
+            targetAnchor = runCatching {
+                session.createAnchor(Pose.makeTranslation(center[0], center[1], center[2]))
+            }.getOrNull()
+        }
+
+        // Lock object center when requested (anchored to ARCore SLAM world + inward object-center offset!)
+        if (consumeLockCenterTrigger() && objectCenter == null) {
+            val pos = cam.pose.translation
+            val fwd = cam.pose.zAxis
+            val (center, _) = computeAimedCenter()
             objectCenter = center
+            attachAnchorAt(center)
             capturedRays.clear()
-            // Seed with the initial lock ray
             capturedRays.add(pos.copyOf() to floatArrayOf(-fwd[0], -fwd[1], -fwd[2]))
             dome.reset()
             writer = ScanDatasetWriter(
@@ -1079,6 +1124,14 @@ private class ArCameraGlRenderer(
                 hasValidBasePlane = hasDetectedPlane,
                 autoBounds = true
             )
+        }
+
+        // 1-tap mid-scan Recenter: re-anchors focus onto what the reticle is aiming at WITHOUT losing captured frames!
+        if (consumeRecenterTrigger() && objectCenter != null) {
+            val (newCenter, _) = computeAimedCenter()
+            objectCenter = newCenter
+            attachAnchorAt(newCenter)
+            writer?.updateObjectBounds(newCenter, estimatedRadius)
         }
 
         // Project locked 3D object center onto screen so user sees live framing target
@@ -1151,38 +1204,40 @@ private class ArCameraGlRenderer(
                     (now - lastCaptureTimeMs > 450L)
 
                 if (manual || autoReady) {
-                    val depthImg = runCatching { frame.acquireDepthImage16Bits() }.getOrNull()
-                        ?: runCatching { frame.acquireRawDepthImage16Bits() }.getOrNull()
-                    if (curWriter.saveFrame(camImage, depthImg, cam.pose, cam.imageIntrinsics)) {
+                    val frameAnchor = runCatching { session.createAnchor(cam.pose) }.getOrNull()
+                    if (curWriter.saveFrame(camImage, null, cam.pose, cam.imageIntrinsics, frameAnchor = frameAnchor)) {
                         if (sector >= 0) dome.markSectorCaptured(sector)
                         lastCaptureTimeMs = now
                         captureTick++
 
-                        // Live multi-ray center refinement during the first ~10 captures:
-                        // automatically snaps objectCenter onto the true object as user walks around it!
-                        if (capturedRays.size < 12) {
+                        // Gentle, strictly bounded center refinement (<= 8cm shift, only when aiming squarely at object)
+                        // so the ARCore anchor stays glued to the object and NEVER jumps off onto background/stands!
+                        if (capturedRays.size < 10 && facingCos > 0.94f) {
                             capturedRays.add(camPos.copyOf() to camFwd)
-                            if (capturedRays.size >= 3) {
-                                // Check angular spread between first ray and latest ray (>= ~20 deg)
+                            if (capturedRays.size >= 4) {
                                 val f0 = capturedRays.first().second
                                 val dotSpread = f0[0] * camFwd[0] + f0[1] * camFwd[1] + f0[2] * camFwd[2]
-                                if (dotSpread < 0.94f) {
+                                if (dotSpread < 0.88f) {
                                     val refined = solveCenterFromRays(capturedRays)
                                     if (refined != null) {
+                                        val sdx = refined[0] - lockedCenter[0]
+                                        val sdy = refined[1] - lockedCenter[1]
+                                        val sdz = refined[2] - lockedCenter[2]
+                                        val shift = kotlin.math.sqrt(sdx * sdx + sdy * sdy + sdz * sdz)
                                         val rdx = refined[0] - camPos[0]
                                         val rdy = refined[1] - camPos[1]
                                         val rdz = refined[2] - camPos[2]
                                         val rDist = kotlin.math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
-                                        if (rDist in 0.22f..1.80f) {
-                                            // Smoothly blend toward converged ray intersection
-                                            val alpha = 0.65f
+                                        if (shift < 0.18f && rDist in 0.25f..1.50f) {
+                                            val alpha = 0.22f
                                             val blended = floatArrayOf(
-                                                lockedCenter[0] * (1f - alpha) + refined[0] * alpha,
-                                                lockedCenter[1] * (1f - alpha) + refined[1] * alpha,
-                                                lockedCenter[2] * (1f - alpha) + refined[2] * alpha
+                                                lockedCenter[0] + sdx * alpha,
+                                                lockedCenter[1] + sdy * alpha,
+                                                lockedCenter[2] + sdz * alpha
                                             )
                                             objectCenter = blended
-                                            estimatedRadius = (rDist * 0.46f).coerceIn(0.14f, 0.55f)
+                                            attachAnchorAt(blended)
+                                            estimatedRadius = (rDist * 0.44f).coerceIn(0.14f, 0.50f)
                                             curWriter.updateObjectBounds(blended, estimatedRadius)
                                         }
                                     }
@@ -1192,7 +1247,6 @@ private class ArCameraGlRenderer(
 
                         guidance = dome.computeGuidance(camPos, objectCenter ?: lockedCenter)
                     }
-                    depthImg?.close()
                 }
             }
             camImage.close()

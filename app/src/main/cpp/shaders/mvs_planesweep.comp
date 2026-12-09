@@ -174,7 +174,7 @@ void main() {
         return;
     }
     float perp2 = dot(oc, oc) - proj * proj;
-    float maxR = objCenter.w * 1.35;
+    float maxR = objCenter.w * 1.45;
     if (perp2 > maxR * maxR) {
         outDepth[outIdx] = 0.0;
         outConf[outIdx] = 0.0;

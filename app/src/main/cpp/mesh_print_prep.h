@@ -21,7 +21,16 @@ struct PrintPrepReport {
     bool isWatertight = false;
     bool isManifold = false;
     int openBoundaryEdges = 0;
+    float worldOriginX = 0.0f;
+    float worldOriginY = 0.0f;
+    float worldOriginZ = 0.0f;
+    float appliedScaleMm = 1000.0f;
 };
+
+/**
+ * Ensures triangle winding produces positive signed volume (outward normals).
+ */
+void ensureOutwardWinding(TriangleMesh& mesh);
 
 /**
  * Prepares a raw reconstructed mesh for 3D printing:

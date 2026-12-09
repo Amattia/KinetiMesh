@@ -719,9 +719,9 @@ TriangleMesh fuseAndExtractMesh(
     }
     std::vector<float>().swap(vw);
 
-    // Separable Gaussian smoothing of V (sigma ~ 2.0 voxels at 129^3) eliminates sparse dipole
-    // bubbles and bridges untextured flat cardboard/plastic walls cleanly
-    const int gaussPasses = (D >= 120) ? 4 : 2;
+    // With edge-aware densified MVS depth maps, 2 separable Gaussian passes at 129^3
+    // bridge remaining gaps while keeping 90-degree box edges and fine details crisp!
+    const int gaussPasses = (D >= 120) ? 2 : 1;
     gaussianSmooth3D(vx, D, gaussPasses);
     gaussianSmooth3D(vy, D, gaussPasses);
     gaussianSmooth3D(vz, D, gaussPasses);
@@ -798,7 +798,10 @@ TriangleMesh fuseAndExtractMesh(
                     int v = static_cast<int>(std::round(uv.y));
                     if (u < 0 || v < 0 || u >= dm.width || v >= dm.height) continue;
                     float dSurf = dm.depthMeters[v * dm.width + u];
-                    if (dSurf > 0.08f && pc.z < dSurf - 0.030f) {
+                    float cSurf = dm.confidence[v * dm.width + u];
+                    // Carve ONLY using raw cross-view verified MVS anchors (confidence >= 0.50),
+                    // never propagated pixels, so thin rims/edges are never chewed away!
+                    if (dSurf > 0.08f && cSurf >= 0.50f && pc.z < dSurf - 0.030f) {
                         size_t ci = (static_cast<size_t>(z) * Dc + y) * Dc + x;
                         if (freeC[ci] < 250) freeC[ci]++;
                     }

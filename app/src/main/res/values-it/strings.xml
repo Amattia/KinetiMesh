@@ -75,7 +75,7 @@
     <string name="ar_status_good">Ottimo! Continua a coprire gli angoli mancanti</string>
     <string name="ar_plane_ready">Piano d\'appoggio rilevato ✓</string>
     <string name="ar_surface_point">Superficie agganciata (muovi piano per il tavolo)</string>
-    <string name="ar_aim_reticle">Punta la base dell\'oggetto nel mirino</string>
+    <string name="ar_aim_reticle">Punta il centro dell\'oggetto nel mirino</string>
     <string name="ar_recenter_hint">Riporta l\'oggetto nel cerchio centrale</string>
     <string name="ar_guide_right">Spostati a destra → (%1$s: %2$d/12)</string>
     <string name="ar_guide_left">← Spostati a sinistra (%1$s: %2$d/12)</string>
@@ -101,8 +101,8 @@
     <string name="ar_guide_raise_deg">↑ Alza il dispositivo (%1$d° → %2$d°–%3$d°)</string>
     <string name="ar_guide_lower_deg">↓ Abbassa il dispositivo (%1$d° → %2$d°–%3$d°)</string>
     <string name="ar_guide_orbit_ok">✓ Angolo OK (%1$d°) • Gira in cerchio (%2$d/12)</string>
-    <string name="ar_phase_1">1. Basso</string>
-    <string name="ar_phase_2">2. Medio</string>
+    <string name="ar_phase_1">1. Centro</string>
+    <string name="ar_phase_2">2. Basso</string>
     <string name="ar_phase_3">3. Alto</string>
     <string name="ar_gauge_high">ALTO</string>
     <string name="ar_gauge_mid">MEDIO</string>

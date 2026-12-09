@@ -75,7 +75,7 @@
     <string name="ar_status_good">Parfait ! Continuez à couvrir les angles manquants</string>
     <string name="ar_plane_ready">Plan de support détecté ✓</string>
     <string name="ar_surface_point">Surface accrochée (bougez légèrement)</string>
-    <string name="ar_aim_reticle">Visez la base de l\'objet avec le réticule</string>
+    <string name="ar_aim_reticle">Visez le centre de l\'objet avec le réticule</string>
     <string name="ar_recenter_hint">Ramenez l\'objet dans le cercle central</string>
     <string name="ar_guide_right">Déplacez-vous à droite → (%1$s : %2$d/12)</string>
     <string name="ar_guide_left">← Déplacez-vous à gauche (%1$s : %2$d/12)</string>
@@ -101,8 +101,8 @@
     <string name="ar_guide_raise_deg">↑ Levez l\'appareil (%1$d° → %2$d°–%3$d°)</string>
     <string name="ar_guide_lower_deg">↓ Baissez l\'appareil (%1$d° → %2$d°–%3$d°)</string>
     <string name="ar_guide_orbit_ok">✓ Angle OK (%1$d°) • Tournez en cercle (%2$d/12)</string>
-    <string name="ar_phase_1">1. Bas</string>
-    <string name="ar_phase_2">2. Milieu</string>
+    <string name="ar_phase_1">1. Centre</string>
+    <string name="ar_phase_2">2. Bas</string>
     <string name="ar_phase_3">3. Haut</string>
     <string name="ar_gauge_high">HAUT</string>
     <string name="ar_gauge_mid">MILIEU</string>

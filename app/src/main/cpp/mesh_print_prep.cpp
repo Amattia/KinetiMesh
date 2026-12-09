@@ -182,6 +182,8 @@ void taubinSmooth(TriangleMesh& mesh, int iterations) {
     }
 }
 
+} // namespace
+
 void ensureOutwardWinding(TriangleMesh& mesh) {
     if (mesh.faces.empty()) return;
     double signedVol6 = 0.0;
@@ -200,8 +202,6 @@ void ensureOutwardWinding(TriangleMesh& mesh) {
         }
     }
 }
-
-} // namespace
 
 void inspectMeshTopology(const TriangleMesh& mesh, PrintPrepReport& report) {
     report.vertexCount = static_cast<int>(mesh.vertices.size());
@@ -300,6 +300,12 @@ PrintPrepReport prepareMeshFor3DPrinting(TriangleMesh& mesh, const PrintPrepConf
         v.y -= c.y;
         v.z -= minZ;
     }
+
+    // Record exact inverse mapping: wx = worldOriginX + vx/scaleMm, wy = worldOriginY + vz/scaleMm, wz = worldOriginZ - vy/scaleMm
+    report.worldOriginX = c.x / scaleMm;
+    report.worldOriginY = minZ / scaleMm;
+    report.worldOriginZ = -c.y / scaleMm;
+    report.appliedScaleMm = scaleMm;
 
     // 6. Guarantee outward-facing normals (positive signed volume) for all 3D slicers & viewers
     ensureOutwardWinding(mesh);
@@ -520,6 +526,7 @@ PrintPrepReport editExistingStl(
         v.z -= minZ;
     }
 
+    ensureOutwardWinding(mesh);
     inspectMeshTopology(mesh, rep);
     if (!writeBinaryStl(mesh, outputPath)) {
         rep.triangleCount = 0;
@@ -633,7 +640,9 @@ PrintPrepReport hollowStlForResin(
                 float wx = origin.x + (x + 0.5f) * voxelSize;
                 size_t idx = (static_cast<size_t>(z) * D + y) * D + x;
                 if (occ[idx] != 2 && distMm[idx] <= wall) {
-                    bool inDrainHole = (wz <= bb.min.z + wall + 2.0f) && ((wx * wx + wy * wy) <= 4.0f);
+                    float dxC = wx - c0.x;
+                    float dyC = wy - c0.y;
+                    bool inDrainHole = (wz <= bb.min.z + wall + 2.0f) && ((dxC * dxC + dyC * dyC) <= 4.0f);
                     if (!inDrainHole) {
                         field[idx] = -1.0f;
                     }
@@ -656,6 +665,7 @@ PrintPrepReport hollowStlForResin(
         v.z -= bbOut.min.z;
     }
 
+    ensureOutwardWinding(hollowed);
     inspectMeshTopology(hollowed, rep);
     if (!writeBinaryStl(hollowed, outputPath)) {
         rep.triangleCount = 0;

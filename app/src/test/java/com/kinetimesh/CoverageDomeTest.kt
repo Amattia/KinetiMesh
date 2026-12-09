@@ -33,28 +33,36 @@ class CoverageDomeTest {
     }
 
     @Test
-    fun `computes directional guidance across rings until completion`() {
+    fun `guides phases in Centro then Basso then Alto order until completion`() {
         val dome = CoverageDome(azimuthBins = 12, elevationRings = 3)
         val center = floatArrayOf(0f, 0f, 0f)
-        val lowCam = floatArrayOf(0.5f, 0.05f, 0f) // ring 0
+        val midCam = floatArrayOf(0.6f, 0.35f, 0f) // ~30 deg -> ring 1 (Centro)
 
-        // Initially recommends moving right along ring 0
-        val g1 = dome.computeGuidance(lowCam, center)
-        assertEquals(0, g1.currentRing)
+        // Phase 1 starts at Centro (ring 1)
+        val g1 = dome.computeGuidance(midCam, center)
+        assertEquals(1, g1.targetRing)
         assertEquals(GuidanceAction.MOVE_RIGHT, g1.action)
-        assertTrue(g1.nextTargetSector in 0 until 12)
+        assertTrue(g1.nextTargetSector in 12 until 24)
 
-        // Complete entire ring 0 -> should tell user to raise device (MOVE_UP)
+        // Complete entire Centro (ring 1) -> auto-advances to Phase 2: Basso (ring 0) -> MOVE_DOWN
+        for (i in 12 until 24) dome.markSectorCaptured(i)
+        val g2 = dome.computeGuidance(midCam, center)
+        assertEquals(0, g2.targetRing)
+        assertEquals(GuidanceAction.MOVE_DOWN, g2.action)
+        assertTrue(g2.nextTargetSector in 0 until 12)
+
+        // Complete entire Basso (ring 0) -> auto-advances to Phase 3: Alto (ring 2) -> MOVE_UP
         for (i in 0 until 12) dome.markSectorCaptured(i)
-        val g2 = dome.computeGuidance(lowCam, center)
-        assertEquals(GuidanceAction.MOVE_UP, g2.action)
-        assertTrue(g2.nextTargetSector in 12 until 24)
+        val g3 = dome.computeGuidance(midCam, center)
+        assertEquals(2, g3.targetRing)
+        assertEquals(GuidanceAction.MOVE_UP, g3.action)
+        assertTrue(g3.nextTargetSector in 24 until 36)
 
         // Complete all 36 sectors -> COMPLETE
-        for (i in 12 until 36) dome.markSectorCaptured(i)
+        for (i in 24 until 36) dome.markSectorCaptured(i)
         assertTrue(dome.isComplete())
-        val g3 = dome.computeGuidance(lowCam, center)
-        assertEquals(GuidanceAction.COMPLETE, g3.action)
+        val g4 = dome.computeGuidance(midCam, center)
+        assertEquals(GuidanceAction.COMPLETE, g4.action)
     }
 
     @Test
@@ -62,19 +70,19 @@ class CoverageDomeTest {
         val dome = CoverageDome(azimuthBins = 12, elevationRings = 3)
         val center = floatArrayOf(0f, 0f, 0f)
 
-        // Active phase starts at 0 (Low: 0..20 deg). If camera is at 30 deg, guidance calmly asks MOVE_DOWN
-        val midCam = floatArrayOf(0.6f, 0.35f, 0f) // ~30 deg, dist ~0.69m
-        val gDown = dome.computeGuidance(midCam, center)
-        assertEquals(0, gDown.targetRing)
-        assertEquals(GuidanceAction.MOVE_DOWN, gDown.action)
-        assertTrue(gDown.elevationDeg in 25f..35f)
-        assertTrue(gDown.distanceMeters in 0.65f..0.75f)
+        // Active phase starts at 1 (Centro: 20..44 deg). If camera is low (~6 deg), guidance calmly asks MOVE_UP
+        val lowCam = floatArrayOf(0.6f, 0.06f, 0f)
+        val gUp = dome.computeGuidance(lowCam, center)
+        assertEquals(1, gUp.targetRing)
+        assertEquals(GuidanceAction.MOVE_UP, gUp.action)
+        assertTrue(gUp.elevationDeg in 3f..9f)
+        assertTrue(gUp.distanceMeters in 0.55f..0.65f)
 
-        // Switching phase manually to 1 (Mid) lets user orbit immediately
-        dome.setActiveRing(1)
-        val gMid = dome.computeGuidance(midCam, center)
-        assertEquals(1, gMid.targetRing)
-        assertTrue(gMid.action == GuidanceAction.MOVE_RIGHT || gMid.action == GuidanceAction.MOVE_LEFT)
+        // Switching phase manually to 0 (Basso) lets user orbit immediately
+        dome.setActiveRing(0)
+        val gLow = dome.computeGuidance(lowCam, center)
+        assertEquals(0, gLow.targetRing)
+        assertTrue(gLow.action == GuidanceAction.MOVE_RIGHT || gLow.action == GuidanceAction.MOVE_LEFT)
 
         // Too close (< 30cm) or too far (> 140cm) reports explicit distance action
         val closeCam = floatArrayOf(0.20f, 0.05f, 0f)

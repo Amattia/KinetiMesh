@@ -75,7 +75,7 @@
     <string name="ar_status_good">Super! Weitere Winkel abdecken</string>
     <string name="ar_plane_ready">Fläche erkannt ✓</string>
     <string name="ar_surface_point">Oberfläche erfasst (leicht bewegen)</string>
-    <string name="ar_aim_reticle">Fadenkreuz auf die Objektbasis richten</string>
+    <string name="ar_aim_reticle">Fadenkreuz auf die Objektmitte richten</string>
     <string name="ar_recenter_hint">Objekt wieder in den mittleren Kreis bringen</string>
     <string name="ar_guide_right">Nach rechts gehen → (%1$s: %2$d/12)</string>
     <string name="ar_guide_left">← Nach links gehen (%1$s: %2$d/12)</string>
@@ -101,8 +101,8 @@
     <string name="ar_guide_raise_deg">↑ Gerät anheben (%1$d° → %2$d°–%3$d°)</string>
     <string name="ar_guide_lower_deg">↓ Gerät absenken (%1$d° → %2$d°–%3$d°)</string>
     <string name="ar_guide_orbit_ok">✓ Winkel OK (%1$d°) • Im Kreis gehen (%2$d/12)</string>
-    <string name="ar_phase_1">1. Tief</string>
-    <string name="ar_phase_2">2. Mitte</string>
+    <string name="ar_phase_1">1. Mitte</string>
+    <string name="ar_phase_2">2. Tief</string>
     <string name="ar_phase_3">3. Oben</string>
     <string name="ar_gauge_high">OBEN</string>
     <string name="ar_gauge_mid">MITTE</string>

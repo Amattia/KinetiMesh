@@ -29,13 +29,23 @@ object ThreeMfExporter {
         val rgb: ByteArray
     )
 
-    private fun loadColorFrames(scanDir: File?): Triple<FloatArray, Float, List<RgbFrame>>? {
+    private data class ColorMeta(
+        val originX: Float,
+        val originY: Float,
+        val originZ: Float,
+        val scaleMm: Float,
+        val frames: List<RgbFrame>
+    )
+
+    private fun loadColorFrames(scanDir: File?): ColorMeta? {
         if (scanDir == null || !scanDir.exists()) return null
         val meta = File(scanDir, "scan_meta.txt")
         if (!meta.exists()) return null
 
         val objCenter = floatArrayOf(0f, 0f, 0f)
         var basePlaneY = 0f
+        var meshOrigin: FloatArray? = null
+        var scaleMm = 1000f
         val frames = ArrayList<RgbFrame>()
 
         for (line in meta.readLines()) {
@@ -47,6 +57,10 @@ object ThreeMfExporter {
                 }
                 "base_plane_y" -> if (parts.size >= 2) {
                     basePlaneY = parts[1].toFloat()
+                }
+                "mesh_world_origin" -> if (parts.size >= 5) {
+                    meshOrigin = floatArrayOf(parts[1].toFloat(), parts[2].toFloat(), parts[3].toFloat())
+                    scaleMm = parts[4].toFloat().coerceAtLeast(10f)
                 }
                 "frame" -> if (parts.size >= 20) {
                     val idx = parts[1].toInt()
@@ -72,37 +86,72 @@ object ThreeMfExporter {
                 }
             }
         }
-        return if (frames.isNotEmpty()) Triple(objCenter, basePlaneY, frames) else null
+        if (frames.isEmpty()) return null
+        val ox = meshOrigin?.get(0) ?: objCenter[0]
+        val oy = meshOrigin?.get(1) ?: basePlaneY
+        val oz = meshOrigin?.get(2) ?: objCenter[2]
+        return ColorMeta(ox, oy, oz, scaleMm, frames)
     }
 
     private fun sampleVertexHexColor(
         vxMm: Float, vyMm: Float, vzMm: Float,
-        objCenter: FloatArray, basePlaneY: Float, frames: List<RgbFrame>
+        nxMm: Float, nyMm: Float, nzMm: Float,
+        meta: ColorMeta
     ): String {
-        // Inverse of Z-up build-plate alignment: (x_mm, y_mm, z_mm) -> ARCore world meters
-        val wx = objCenter[0] + vxMm * 0.001f
-        val wy = basePlaneY + vzMm * 0.001f
-        val wz = objCenter[2] - vyMm * 0.001f
+        val invScale = 1.0f / meta.scaleMm
+        // Exact inverse of prepareMeshFor3DPrinting: p_mm = (wx*s - cx, -wz*s - cy, wy*s - minZ)
+        val wx = meta.originX + vxMm * invScale
+        val wy = meta.originY + vzMm * invScale
+        val wz = meta.originZ - vyMm * invScale
 
-        var bestZ = Float.MAX_VALUE
+        // Convert Z-up STL vertex normal (nx, ny, nz) back to ARCore Y-up world normal (wxN, wyN, wzN)
+        val nLen = kotlin.math.sqrt(nxMm * nxMm + nyMm * nyMm + nzMm * nzMm)
+        val hasNormal = nLen > 1e-4f
+        val wxN = if (hasNormal) nxMm / nLen else 0f
+        val wyN = if (hasNormal) nzMm / nLen else 0f
+        val wzN = if (hasNormal) -nyMm / nLen else 0f
+
+        var bestScore = -1f
         var bestR = 190; var bestG = 210; var bestB = 225
 
-        for (f in frames) {
+        for (f in meta.frames) {
             val dx = wx - f.tCw[0]
             val dy = wy - f.tCw[1]
             val dz = wz - f.tCw[2]
-            val cx = f.rCw[0] * dx + f.rCw[3] * dy + f.rCw[6] * dz
-            val cy = f.rCw[1] * dx + f.rCw[4] * dy + f.rCw[7] * dz
-            val cz = f.rCw[2] * dx + f.rCw[5] * dy + f.rCw[8] * dz
-            if (cz <= 0.05f) continue
-            val u = (f.fx * (cx / cz) + f.cx).roundToInt()
-            val v = (f.fy * (cy / cz) + f.cy).roundToInt()
-            if (u in 1 until f.w - 1 && v in 1 until f.h - 1 && cz < bestZ) {
-                bestZ = cz
-                val off = (v * f.w + u) * 3
-                bestR = (f.rgb[off].toInt() and 0xF8)
-                bestG = (f.rgb[off + 1].toInt() and 0xF8)
-                bestB = (f.rgb[off + 2].toInt() and 0xF8)
+            if (hasNormal) {
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+                // View direction from surface vertex toward camera must align with outward normal!
+                val facing = -(dx * wxN + dy * wyN + dz * wzN) / dist
+                if (facing < 0.15f) continue
+                val cx = f.rCw[0] * dx + f.rCw[3] * dy + f.rCw[6] * dz
+                val cy = f.rCw[1] * dx + f.rCw[4] * dy + f.rCw[7] * dz
+                val cz = f.rCw[2] * dx + f.rCw[5] * dy + f.rCw[8] * dz
+                if (cz <= 0.05f) continue
+                val u = (f.fx * (cx / cz) + f.cx).roundToInt()
+                val v = (f.fy * (cy / cz) + f.cy).roundToInt()
+                val score = facing / (cz + 0.15f)
+                if (u in 1 until f.w - 1 && v in 1 until f.h - 1 && score > bestScore) {
+                    bestScore = score
+                    val off = (v * f.w + u) * 3
+                    bestR = (f.rgb[off].toInt() and 0xF8)
+                    bestG = (f.rgb[off + 1].toInt() and 0xF8)
+                    bestB = (f.rgb[off + 2].toInt() and 0xF8)
+                }
+            } else {
+                val cx = f.rCw[0] * dx + f.rCw[3] * dy + f.rCw[6] * dz
+                val cy = f.rCw[1] * dx + f.rCw[4] * dy + f.rCw[7] * dz
+                val cz = f.rCw[2] * dx + f.rCw[5] * dy + f.rCw[8] * dz
+                if (cz <= 0.05f) continue
+                val u = (f.fx * (cx / cz) + f.cx).roundToInt()
+                val v = (f.fy * (cy / cz) + f.cy).roundToInt()
+                val score = 1f / (cz + 0.15f)
+                if (u in 1 until f.w - 1 && v in 1 until f.h - 1 && score > bestScore) {
+                    bestScore = score
+                    val off = (v * f.w + u) * 3
+                    bestR = (f.rgb[off].toInt() and 0xF8)
+                    bestG = (f.rgb[off + 1].toInt() and 0xF8)
+                    bestB = (f.rgb[off + 2].toInt() and 0xF8)
+                }
             }
         }
         return String.format(Locale.US, "#%02X%02X%02XFF", bestR, bestG, bestB)
@@ -121,12 +170,14 @@ object ThreeMfExporter {
         val vertices = ArrayList<FloatArray>(numTris)
         val triangles = ArrayList<IntArray>(numTris)
 
+        val vertNormals = ArrayList<FloatArray>(numTris)
+
         fun quantKey(x: Float, y: Float, z: Float): VKey {
             return VKey((x * 1000f).toInt(), (y * 1000f).toInt(), (z * 1000f).toInt())
         }
 
         for (i in 0 until numTris) {
-            bb.float; bb.float; bb.float
+            val fnx = bb.float; val fny = bb.float; val fnz = bb.float
             val tri = IntArray(3)
             for (k in 0 until 3) {
                 val x = bb.float
@@ -136,9 +187,12 @@ object ThreeMfExporter {
                 val idx = vertMap[key]
                 if (idx != null) {
                     tri[k] = idx
+                    val vn = vertNormals[idx]
+                    vn[0] += fnx; vn[1] += fny; vn[2] += fnz
                 } else {
                     val newIdx = vertices.size
                     vertices.add(floatArrayOf(x, y, z))
+                    vertNormals.add(floatArrayOf(fnx, fny, fnz))
                     vertMap[key] = newIdx
                     tri[k] = newIdx
                 }
@@ -152,10 +206,10 @@ object ThreeMfExporter {
         val colorData = loadColorFrames(stlFile.parentFile)
         val palette = LinkedHashMap<String, Int>()
         val vertexColorIndices = if (colorData != null) {
-            val (center, baseY, frames) = colorData
             IntArray(vertices.size) { vi ->
                 val v = vertices[vi]
-                val hex = sampleVertexHexColor(v[0], v[1], v[2], center, baseY, frames)
+                val n = vertNormals[vi]
+                val hex = sampleVertexHexColor(v[0], v[1], v[2], n[0], n[1], n[2], colorData)
                 palette.getOrPut(hex) { palette.size }
             }
         } else null

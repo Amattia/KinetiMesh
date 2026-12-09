@@ -219,10 +219,21 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
     prepCfg.clipBasePlane = (clipBasePlane == JNI_TRUE) && dataset.hasBasePlane;
     prepCfg.basePlaneY = dataset.hasBasePlane ? dataset.basePlaneY : basePlaneY;
     prepCfg.scaleMultiplier = scaleMultiplier;
-    prepCfg.taubinIterations = 8;
+    prepCfg.taubinIterations = 4;
 
     prepReport = s3d::prepareMeshFor3DPrinting(mesh, prepCfg);
     notify(4, 0.8f);
+
+    // Append exact world-space origin & scale to scan_meta.txt so colored .3mf export aligns to 0.00 mm
+    {
+        FILE* mf = std::fopen((scanDir + "/scan_meta.txt").c_str(), "a");
+        if (mf) {
+            std::fprintf(mf, "\nmesh_world_origin %.6f %.6f %.6f %.4f\n",
+                         prepReport.worldOriginX, prepReport.worldOriginY,
+                         prepReport.worldOriginZ, prepReport.appliedScaleMm);
+            std::fclose(mf);
+        }
+    }
 
     if (!s3d::writeBinaryStl(mesh, outStl)) {
         LOGE("Failed to write STL to %s", outStl.c_str());

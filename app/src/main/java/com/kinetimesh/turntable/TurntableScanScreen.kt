@@ -140,24 +140,26 @@ fun TurntableScanScreen(
 
                     val calibratedIntr = java.util.concurrent.atomic.AtomicReference<FloatArray?>(null)
                     var fx = 0f; var fy = 0f; var cx = 0f; var cy = 0f
+                    var usedCalibratedIntr = false
                     var lastCaptureMs = 0L
                     var directScratch: ByteBuffer? = null
 
                     analysis.setAnalyzer(executor) { imageProxy ->
                         val w = imageProxy.width
                         val h = imageProxy.height
-                        if (fx == 0f) {
-                            val cal = calibratedIntr.get()
-                            if (cal != null && cal.size >= 6 && cal[4] > 0f && cal[5] > 0f) {
-                                val sx = w.toFloat() / cal[4]
-                                val sy = h.toFloat() / cal[5]
-                                fx = cal[0] * sx; fy = cal[1] * sy
-                                cx = cal[2] * sx; cy = cal[3] * sy
-                            } else {
-                                val f = 0.86f * max(w, h)
-                                fx = f; fy = f
-                                cx = w * 0.5f; cy = h * 0.5f
-                            }
+                        val cal = calibratedIntr.get()
+                        if (!usedCalibratedIntr && cal != null && cal.size >= 6 && cal[4] > 0f && cal[5] > 0f) {
+                            // Camera2 crops the 4:3 active sensor array uniformly around center for 16:9 streams
+                            val s = max(w.toFloat() / cal[4], h.toFloat() / cal[5])
+                            fx = cal[0] * s
+                            fy = cal[1] * s
+                            cx = cal[2] * s - (cal[4] * s - w) * 0.5f
+                            cy = cal[3] * s - (cal[5] * s - h) * 0.5f
+                            usedCalibratedIntr = true
+                        } else if (fx == 0f) {
+                            val f = 0.86f * max(w, h)
+                            fx = f; fy = f
+                            cx = w * 0.5f; cy = h * 0.5f
                         }
 
                         val yPlane = imageProxy.planes[0]
@@ -215,7 +217,7 @@ fun TurntableScanScreen(
                                 if (imageProxy.planes.size >= 3) {
                                     val uP = imageProxy.planes[1]; val vP = imageProxy.planes[2]
                                     writer.saveCompactRgbFromPlanes(
-                                        directBuf, stride, 1,
+                                        yPlane.buffer, stride, yPlane.pixelStride,
                                         uP.buffer, uP.rowStride, uP.pixelStride,
                                         vP.buffer, vP.rowStride, vP.pixelStride,
                                         w, h, savedIdx

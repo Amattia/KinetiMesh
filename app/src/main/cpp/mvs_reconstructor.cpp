@@ -147,7 +147,10 @@ std::vector<int> selectNeighborFrames(const ScanDataset& dataset, int refIdx, in
         // Reject views rotated too far apart (> ~55 deg) where foreshortening kills patch ZNCC
         if (viewCos < 0.57f) continue;
         float ideal = 0.16f;
-        float score = std::abs(dist - ideal) + (1.0f - viewCos) * 0.40f;
+        // Penalize large temporal gaps (|i - refIdx|) so Free AR multi-ring scans strongly prefer
+        // temporally adjacent same-orbit views (where local VIO drift is < 2mm) over views 60s apart!
+        float timeGapPenalty = 0.025f * static_cast<float>(std::min(12, std::abs(i - refIdx)));
+        float score = std::abs(dist - ideal) + (1.0f - viewCos) * 0.40f + timeGapPenalty;
         cands.push_back({i, score});
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
@@ -409,7 +412,11 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
         for (int j = 0; j < N; ++j) {
             if (j == i || depthMaps[j].depthMeters.empty()) continue;
             float dist = (dataset.frames[j].pose.t_cw - fRef.pose.t_cw).norm();
-            nearViews.push_back({dist, j});
+            // Reject near-duplicate camera positions (< 2.5cm baseline) that agree on any false depth,
+            // and penalize large temporal index gaps where VIO drift can shift surfaces across rings
+            if (dist < 0.025f) continue;
+            float rankScore = dist + 0.025f * static_cast<float>(std::min(12, std::abs(j - i)));
+            nearViews.push_back({rankScore, j});
         }
         std::sort(nearViews.begin(), nearViews.end());
         const int checkCount = std::min(8, static_cast<int>(nearViews.size()));
@@ -464,6 +471,114 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
     // Keep cross-view verified depths directly (avoid 3x3 median wiping out crisp sparse edges!)
     for (int i = 0; i < N; ++i) {
         depthMaps[i].depthMeters.swap(mvFiltered[i]);
+    }
+
+    // Edge-preserving luma-guided depth densification:
+    // Propagates cross-view verified MVS anchors inside the object sphere across uniform-color
+    // matte/cardboard faces while stopping sharply at color/silhouette edges.
+    // Raw verified MVS anchors retain confidence >= 0.55; propagated pixels get [0.15..0.45].
+    const float maxSeedR2 = (dataset.objectRadius * 1.25f) * (dataset.objectRadius * 1.25f);
+    const int dx8[8] = {-1, 1, 0, 0, -1, 1, -1, 1};
+    const int dy8[8] = {0, 0, -1, 1, -1, -1, 1, 1};
+    const float spW[8] = {1.0f, 1.0f, 1.0f, 1.0f, 0.6f, 0.6f, 0.6f, 0.6f};
+
+    for (int i = 0; i < N; ++i) {
+        auto& dm = depthMaps[i];
+        if (dm.depthMeters.empty() || dm.width < 8 || dm.height < 8) continue;
+        auto& fr = dataset.frames[i];
+        if (!fr.loadLuma()) continue;
+
+        const int w = dm.width;
+        const int h = dm.height;
+        const int fullW = fr.intrinsics.width;
+        const int fullH = fr.intrinsics.height;
+        Intrinsics intr{
+            w, h,
+            fr.intrinsics.fx / ds, fr.intrinsics.fy / ds,
+            fr.intrinsics.cx / ds, fr.intrinsics.cy / ds
+        };
+
+        std::vector<float> img(static_cast<size_t>(w) * h, 0.0f);
+        for (int y = 0; y < h; ++y) {
+            int sy = std::min(fullH - 1, y * ds);
+            for (int x = 0; x < w; ++x) {
+                int sx = std::min(fullW - 1, x * ds);
+                img[static_cast<size_t>(y) * w + x] = static_cast<float>(fr.luma[static_cast<size_t>(sy) * fullW + sx]);
+            }
+        }
+        fr.unloadLuma();
+
+        std::vector<float> grad(static_cast<size_t>(w) * h, 0.0f);
+        for (int y = 1; y < h - 1; ++y) {
+            for (int x = 1; x < w - 1; ++x) {
+                float gx = 0.5f * (img[y * w + x + 1] - img[y * w + x - 1]);
+                float gy = 0.5f * (img[(y + 1) * w + x] - img[(y - 1) * w + x]);
+                grad[y * w + x] = std::sqrt(gx * gx + gy * gy);
+            }
+        }
+
+        std::vector<float> curD(static_cast<size_t>(w) * h, 0.0f);
+        std::vector<float> curW(static_cast<size_t>(w) * h, 0.0f);
+        std::vector<uint8_t> isAnchor(static_cast<size_t>(w) * h, 0);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                size_t idx = static_cast<size_t>(y) * w + x;
+                float d = dm.depthMeters[idx];
+                if (d > 0.05f) {
+                    Vec3 pw = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x), static_cast<float>(y), d));
+                    if ((pw - dataset.objectCenter).norm2() <= maxSeedR2) {
+                        curD[idx] = d;
+                        curW[idx] = 1.0f;
+                        isAnchor[idx] = 1;
+                    }
+                }
+            }
+        }
+
+        std::vector<float> nxtD = curD;
+        std::vector<float> nxtW = curW;
+        const int passes = std::clamp(w / 6, 16, 44);
+        for (int p = 0; p < passes; ++p) {
+            for (int y = 1; y < h - 1; ++y) {
+                for (int x = 1; x < w - 1; ++x) {
+                    size_t idx = static_cast<size_t>(y) * w + x;
+                    if (isAnchor[idx] || grad[idx] > 14.0f) continue;
+
+                    float ic = img[idx];
+                    float sumD = (curW[idx] > 0.0f) ? curD[idx] * curW[idx] * 0.5f : 0.0f;
+                    float sumW = (curW[idx] > 0.0f) ? curW[idx] * 0.5f : 0.0f;
+                    float maxNbW = 0.0f;
+                    int validNb = 0;
+
+                    for (int k = 0; k < 8; ++k) {
+                        size_t ni = static_cast<size_t>(y + dy8[k]) * w + (x + dx8[k]);
+                        if (curW[ni] <= 0.02f) continue;
+                        float di = std::abs(ic - img[ni]);
+                        if (di > 10.0f) continue;
+                        float cw = std::exp(-(di * di) / (2.0f * 4.5f * 4.5f)) * spW[k] * curW[ni];
+                        sumD += curD[ni] * cw;
+                        sumW += cw;
+                        maxNbW = std::max(maxNbW, curW[ni]);
+                        ++validNb;
+                    }
+                    if (sumW > 0.05f && (curW[idx] > 0.0f || validNb >= 2)) {
+                        nxtD[idx] = sumD / sumW;
+                        nxtW[idx] = std::max(curW[idx], maxNbW * 0.92f);
+                    }
+                }
+            }
+            curD.swap(nxtD);
+            curW.swap(nxtW);
+        }
+
+        for (size_t idx = 0; idx < dm.depthMeters.size(); ++idx) {
+            if (isAnchor[idx]) {
+                dm.confidence[idx] = std::max(0.55f, dm.confidence[idx]);
+            } else if (curW[idx] >= 0.08f && curD[idx] > 0.05f) {
+                dm.depthMeters[idx] = curD[idx];
+                dm.confidence[idx] = 0.15f + 0.30f * curW[idx];
+            }
+        }
     }
 
     if (progressCb) progressCb(1.0f);

@@ -46,9 +46,9 @@ class CoverageDome(
     val totalSectors: Int = azimuthBins * elevationRings
     private val captured = BooleanArray(totalSectors)
 
-    // Locked active scanning phase (0=Low, 1=Mid, 2=High); advances automatically when complete
-    // or can be switched manually by the user tapping a phase chip.
-    var activeRing: Int = 0
+    // Locked active scanning phase following the natural order:
+    // 1. Mid/Center (ring 1, 20..44 deg) -> 2. Low (ring 0, 0..20 deg) -> 3. High (ring 2, 44..75 deg)
+    var activeRing: Int = PHASE_ORDER[0]
         private set
 
     // Preferred circular walking direction: -1 = clockwise/right, +1 = counter-clockwise/left
@@ -60,6 +60,7 @@ class CoverageDome(
         const val MID_HIGH_DEG = 44.0
         const val MIN_DIST_M = 0.30f
         const val MAX_DIST_M = 1.40f
+        val PHASE_ORDER = intArrayOf(1, 0, 2) // 1. Centro -> 2. Basso -> 3. Alto
 
         fun ringRangeDeg(ring: Int): Pair<Int, Int> = when (ring) {
             0 -> 0 to 20
@@ -70,7 +71,7 @@ class CoverageDome(
 
     fun reset() {
         captured.fill(false)
-        activeRing = 0
+        activeRing = PHASE_ORDER[0]
         preferredAzDir = -1
         lastObservedAz = -1
     }
@@ -148,13 +149,13 @@ class CoverageDome(
     }
 
     /**
-     * Auto-advances activeRing when the currently active phase is completely captured.
+     * Auto-advances activeRing in natural phase order: Centro (1) -> Basso (0) -> Alto (2).
      */
     private fun ensureActiveRingIncomplete() {
         if (ringCapturedCount(activeRing) < azimuthBins) return
-        // Prefer advancing upward (0 -> 1 -> 2), then wrap to any incomplete ring
-        for (offset in 1 until elevationRings) {
-            val cand = (activeRing + offset) % elevationRings
+        val curPos = PHASE_ORDER.indexOf(activeRing).coerceAtLeast(0)
+        for (offset in 1 until PHASE_ORDER.size) {
+            val cand = PHASE_ORDER[(curPos + offset) % PHASE_ORDER.size]
             if (ringCapturedCount(cand) < azimuthBins) {
                 activeRing = cand
                 return

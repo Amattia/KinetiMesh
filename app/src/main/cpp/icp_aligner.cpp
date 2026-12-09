@@ -336,6 +336,7 @@ PrintPrepReport mergeTwoStlWithIcp(
         v.z -= bbOut.min.z;
     }
 
+    ensureOutwardWinding(remeshed);
     inspectMeshTopology(remeshed, rep);
     if (!writeBinaryStl(remeshed, outputStlPath)) {
         rep.triangleCount = 0;
