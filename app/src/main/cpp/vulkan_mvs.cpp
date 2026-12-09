@@ -456,7 +456,7 @@ VulkanMvsRunner::~VulkanMvsRunner() = default;
 bool VulkanMvsRunner::init() { return false; }
 void VulkanMvsRunner::shutdown() {}
 bool VulkanMvsRunner::computeDepthMap(
-    int, int, const uint8_t*, const Intrinsics&, const Pose3D&,
+    int, int, const uint8_t*, const float*, const Intrinsics&, const Pose3D&,
     const Vec3&, float, float, float, int, int, float,
     const std::vector<VulkanSrcView>&, std::vector<float>&, std::vector<float>&
 ) { return false; }

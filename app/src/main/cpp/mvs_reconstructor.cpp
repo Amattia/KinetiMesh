@@ -110,6 +110,9 @@ float computePatchZNCC(
 
     float meanR = sumR / count;
     float meanS = sumS / count;
+    // Reject gross brightness mismatch (e.g. dark object matching bright white background)
+    if (std::abs(meanR - meanS) > 45.0f) return -1.0f;
+
     float num = 0.0f, denR = 0.0f, denS = 0.0f;
     for (int i = 0; i < count; ++i) {
         float dr = refVals[i] - meanR;
@@ -118,22 +121,33 @@ float computePatchZNCC(
         denR += dr * dr;
         denS += ds * ds;
     }
-    float denom = std::sqrt(denR * denS);
-    return (denom > 15.0f) ? (num / denom) : -1.0f; // Reject flat untextured patches
+    // Require real texture variance (std_dev >= ~3.7 gray levels) on both patches to prevent
+    // smooth shading gradients from producing fake ZNCC=0.95 matches everywhere in the sphere
+    float minVar = static_cast<float>(count) * 14.0f;
+    if (denR < minVar || denS < minVar) return -1.0f;
+    return num / std::sqrt(denR * denS);
 }
 
 std::vector<int> selectNeighborFrames(const ScanDataset& dataset, int refIdx, int maxNeighbors) {
     struct Cand { int idx; float score; };
     std::vector<Cand> cands;
     const Vec3& refPos = dataset.frames[refIdx].pose.t_cw;
+    const Mat3& refR = dataset.frames[refIdx].pose.R_cw;
+    Vec3 refFwd{refR.m[2], refR.m[5], refR.m[8]};
+    refFwd = refFwd.normalized();
 
     for (int i = 0; i < static_cast<int>(dataset.frames.size()); ++i) {
         if (i == refIdx) continue;
         float dist = (dataset.frames[i].pose.t_cw - refPos).norm();
-        // Prefer baselines between 3cm and 35cm for crisp triangulation
-        if (dist < 0.02f || dist > 0.50f) continue;
-        float ideal = 0.12f;
-        float score = std::abs(dist - ideal);
+        // Prefer baselines between 3cm and 65cm for crisp triangulation
+        if (dist < 0.025f || dist > 0.65f) continue;
+        const Mat3& srcR = dataset.frames[i].pose.R_cw;
+        Vec3 srcFwd{srcR.m[2], srcR.m[5], srcR.m[8]};
+        float viewCos = refFwd.dot(srcFwd.normalized());
+        // Reject views rotated too far apart (> ~55 deg) where foreshortening kills patch ZNCC
+        if (viewCos < 0.57f) continue;
+        float ideal = 0.16f;
+        float score = std::abs(dist - ideal) + (1.0f - viewCos) * 0.40f;
         cands.push_back({i, score});
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
@@ -230,28 +244,21 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
 
         if (!srcViews.empty()) {
             float centerDist = (dataset.objectCenter - refFrame.pose.t_cw).norm();
-            float dMinGlobal = std::max(0.10f, centerDist - dataset.objectRadius * 1.25f);
-            float dMaxGlobal = std::max(dMinGlobal + 0.10f, centerDist + dataset.objectRadius * 1.25f);
-            int patchR = config.patchRadius;
-            int planes = std::max(16, config.numDepthPlanes);
+            float dMinGlobal = std::max(0.10f, centerDist - dataset.objectRadius * 1.40f);
+            float dMaxGlobal = std::max(dMinGlobal + 0.12f, centerDist + dataset.objectRadius * 1.40f);
+            // Use 7x7 patch (patchR=3) on 320x240+ frames for stronger resistance to smooth surfaces
+            int patchR = (w >= 260) ? std::max(config.patchRadius, 3) : config.patchRadius;
+            patchR = std::clamp(patchR, 1, 3);
+            int planes = std::clamp(config.numDepthPlanes, 16, 72);
+
+            // Note: do NOT trap MVS inside noisy monocular ARCore depth priors (which often
+            // fail or have 10+ cm drift on non-LiDAR Android tablets). Always search the full
+            // calibrated object bounding sphere freely for unbiased multi-view triangulation.
+            const float* priorPtr = nullptr;
+            (void)hasPriorDepth;
 
             bool gpuDone = false;
             if (vulkanReady && srcViews.size() <= 5) {
-                std::vector<float> priorMeters;
-                const float* priorPtr = nullptr;
-                if (hasPriorDepth) {
-                    priorMeters.assign(static_cast<size_t>(w) * h, 0.0f);
-                    for (int py = 0; py < h; ++py) {
-                        int dy = (py * refFrame.depthHeight) / h;
-                        for (int px = 0; px < w; ++px) {
-                            int dx = (px * refFrame.depthWidth) / w;
-                            uint16_t rawMm = refFrame.depthMm[dy * refFrame.depthWidth + dx] & 0x1FFFu;
-                            priorMeters[py * w + px] = rawMm * 0.001f;
-                        }
-                    }
-                    priorPtr = priorMeters.data();
-                }
-
                 std::vector<VulkanSrcView> vkSrcs;
                 vkSrcs.reserve(srcViews.size());
                 for (const auto& sv : srcViews) {
@@ -288,24 +295,21 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
                         float proj = oc.dot(rayWorld);
                         if (proj <= 0.0f) continue;
                         float perp2 = oc.norm2() - proj * proj;
-                        float maxR = dataset.objectRadius * 1.35f;
+                        float maxR = dataset.objectRadius * 1.45f;
                         if (perp2 > maxR * maxR) continue;
 
                         float dMin = dMinGlobal;
                         float dMax = dMaxGlobal;
 
-                        // Narrow search range if ARCore raw depth prior is available at this pixel
-                        if (hasPriorDepth) {
-                            int dx = (x * refFrame.depthWidth) / w;
-                            int dy = (y * refFrame.depthHeight) / h;
-                            uint16_t rawMm = refFrame.depthMm[dy * refFrame.depthWidth + dx] & 0x1FFFu;
-                            if (rawMm > 80 && rawMm < 3000) {
-                                float priorM = rawMm * 0.001f;
-                                dMin = std::max(dMinGlobal, priorM - 0.08f);
-                                dMax = std::min(dMaxGlobal, priorM + 0.08f);
-                                if (dMax <= dMin + 0.02f) {
-                                    dMin = std::max(0.08f, priorM - 0.05f);
-                                    dMax = priorM + 0.05f;
+                        // Narrow search range if validated, aligned ARCore depth prior exists
+                        if (priorPtr != nullptr) {
+                            float priorM = priorPtr[y * w + x];
+                            if (priorM > 0.08f && priorM < 3.0f) {
+                                float lo = std::max(dMinGlobal, priorM - 0.12f);
+                                float hi = std::min(dMaxGlobal, priorM + 0.12f);
+                                if (hi > lo + 0.03f) {
+                                    dMin = lo;
+                                    dMax = hi;
                                 }
                             }
                         }
@@ -333,13 +337,23 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
 
                             float agg = (top2 > -0.5f) ? 0.5f * (top1 + top2) : top1;
                             scores[p] = agg;
-                            if (validViews >= 1 && agg > bestScore) {
+                            int minValid = (srcViews.size() >= 2) ? 2 : 1;
+                            if (validViews >= minValid && agg > bestScore) {
                                 bestScore = agg;
                                 bestIdx = p;
                             }
                         }
 
                         if (bestIdx >= 0 && bestScore >= config.minZncc) {
+                            // Peak uniqueness check: reject ambiguous flat/repetitive correlation curves
+                            float secondBest = -1.0f;
+                            for (int p = 0; p < planes; ++p) {
+                                if (std::abs(p - bestIdx) > 4 && scores[p] > secondBest) {
+                                    secondBest = scores[p];
+                                }
+                            }
+                            if (bestScore - secondBest < 0.06f) continue;
+
                             // Sub-pixel parabolic depth refinement
                             float refinedIdx = static_cast<float>(bestIdx);
                             if (bestIdx > 0 && bestIdx < planes - 1) {
@@ -371,30 +385,85 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
         refFrame.unloadLuma();
         std::vector<uint16_t>().swap(refFrame.depthMm);
 
-        if (progressCb) progressCb(0.85f * (refIdx + 1) / static_cast<float>(N));
+        if (progressCb) progressCb(0.80f * (refIdx + 1) / static_cast<float>(N));
     }
 
-    // Multi-view consistency pass: discard isolated depth outliers
+    // True cross-view geometric consistency pass: keep a depth sample only if neighboring
+    // views reproject to a consistent 3D depth (kills salt-and-pepper MVS noise while keeping edges)
+    const int minConsistentViews = (N >= 20) ? 2 : 1;
+    std::vector<std::vector<float>> mvFiltered(N);
     for (int i = 0; i < N; ++i) {
-        auto& dm = depthMaps[i];
+        const auto& dm = depthMaps[i];
+        mvFiltered[i].assign(dm.depthMeters.size(), 0.0f);
         if (dm.depthMeters.empty()) continue;
-        std::vector<float> filtered = dm.depthMeters;
-        for (int y = 1; y < dm.height - 1; ++y) {
-            for (int x = 1; x < dm.width - 1; ++x) {
+
+        const auto& fRef = dataset.frames[i];
+        Intrinsics intrRef{
+            dm.width, dm.height,
+            fRef.intrinsics.fx / ds, fRef.intrinsics.fy / ds,
+            fRef.intrinsics.cx / ds, fRef.intrinsics.cy / ds
+        };
+
+        std::vector<std::pair<float, int>> nearViews;
+        nearViews.reserve(N);
+        for (int j = 0; j < N; ++j) {
+            if (j == i || depthMaps[j].depthMeters.empty()) continue;
+            float dist = (dataset.frames[j].pose.t_cw - fRef.pose.t_cw).norm();
+            nearViews.push_back({dist, j});
+        }
+        std::sort(nearViews.begin(), nearViews.end());
+        const int checkCount = std::min(8, static_cast<int>(nearViews.size()));
+
+        for (int y = 0; y < dm.height; ++y) {
+            for (int x = 0; x < dm.width; ++x) {
                 float d = dm.depthMeters[y * dm.width + x];
                 if (d <= 0.0f) continue;
+
+                Vec3 pWorld = fRef.pose.cameraToWorld(intrRef.unproject(static_cast<float>(x), static_cast<float>(y), d));
                 int consistent = 0;
-                for (int dy = -1; dy <= 1; ++dy) {
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        if (dx == 0 && dy == 0) continue;
-                        float nd = dm.depthMeters[(y + dy) * dm.width + (x + dx)];
-                        if (nd > 0.0f && std::abs(nd - d) < 0.015f) ++consistent;
+                for (int k = 0; k < checkCount; ++k) {
+                    int j = nearViews[k].second;
+                    const auto& fSrc = dataset.frames[j];
+                    const auto& dmSrc = depthMaps[j];
+                    Vec3 pCam = fSrc.pose.worldToCamera(pWorld);
+                    if (pCam.z <= 0.06f) continue;
+                    Intrinsics intrSrc{
+                        dmSrc.width, dmSrc.height,
+                        fSrc.intrinsics.fx / ds, fSrc.intrinsics.fy / ds,
+                        fSrc.intrinsics.cx / ds, fSrc.intrinsics.cy / ds
+                    };
+                    Vec2 uv = intrSrc.project(pCam);
+                    int u = static_cast<int>(std::round(uv.x));
+                    int v = static_cast<int>(std::round(uv.y));
+                    if (u < 1 || v < 1 || u >= dmSrc.width - 1 || v >= dmSrc.height - 1) continue;
+                    float tol = std::max(0.010f, 0.025f * pCam.z);
+                    bool matched = false;
+                    for (int sy = -1; sy <= 1 && !matched; ++sy) {
+                        for (int sx = -1; sx <= 1; ++sx) {
+                            float dSrc = dmSrc.depthMeters[(v + sy) * dmSrc.width + (u + sx)];
+                            if (dSrc > 0.0f && std::abs(dSrc - pCam.z) < tol) {
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (matched) {
+                        ++consistent;
+                        if (consistent >= minConsistentViews) break;
                     }
                 }
-                if (consistent < 3) filtered[y * dm.width + x] = 0.0f;
+                if (consistent >= minConsistentViews) {
+                    mvFiltered[i][y * dm.width + x] = d;
+                }
             }
         }
-        dm.depthMeters.swap(filtered);
+    }
+
+    if (progressCb) progressCb(0.92f);
+
+    // Keep cross-view verified depths directly (avoid 3x3 median wiping out crisp sparse edges!)
+    for (int i = 0; i < N; ++i) {
+        depthMaps[i].depthMeters.swap(mvFiltered[i]);
     }
 
     if (progressCb) progressCb(1.0f);

@@ -157,7 +157,16 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
         return env->NewStringUTF(buildReportJson(false, prepReport, poseStats, "Dataset non trovato o vuoto").c_str());
     }
 
-    LOGI("Loaded %zu frames from %s", dataset.frames.size(), scanDir.c_str());
+    LOGI("Loaded %zu frames from %s (center=%.3f,%.3f,%.3f r=%.3f baseY=%.3f hasBase=%d)",
+         dataset.frames.size(), scanDir.c_str(),
+         dataset.objectCenter.x, dataset.objectCenter.y, dataset.objectCenter.z,
+         dataset.objectRadius, dataset.basePlaneY, dataset.hasBasePlane ? 1 : 0);
+
+    if (dataset.refineBoundsFromCameraRays()) {
+        LOGI("Auto-refined object bounds from camera rays: center=%.3f,%.3f,%.3f r=%.3f hasBase=%d",
+             dataset.objectCenter.x, dataset.objectCenter.y, dataset.objectCenter.z,
+             dataset.objectRadius, dataset.hasBasePlane ? 1 : 0);
+    }
 
     // Stage 1: Pose Refinement
     notify(1, 0.0f);
@@ -173,17 +182,17 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
         mvsCfg.downsampleFactor = 2;
         mvsCfg.numDepthPlanes = 40;
         mvsCfg.neighborViews = 3;
-        tsdfCfg.gridDim = 128;
+        tsdfCfg.gridDim = 65;
     } else if (qualityMode == 2) { // Ultra
         mvsCfg.downsampleFactor = 1;
         mvsCfg.numDepthPlanes = 72;
         mvsCfg.neighborViews = 5;
-        tsdfCfg.gridDim = 192;
+        tsdfCfg.gridDim = 129;
     } else { // High (default)
         mvsCfg.downsampleFactor = 2;
         mvsCfg.numDepthPlanes = 56;
         mvsCfg.neighborViews = 4;
-        tsdfCfg.gridDim = 160;
+        tsdfCfg.gridDim = 129;
     }
     tsdfCfg.downsampleFactor = mvsCfg.downsampleFactor;
 
@@ -200,10 +209,10 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
     // Stage 4: Watertight Print Prep & STL Export
     notify(4, 0.2f);
     s3d::PrintPrepConfig prepCfg;
-    prepCfg.clipBasePlane = (clipBasePlane == JNI_TRUE);
+    prepCfg.clipBasePlane = (clipBasePlane == JNI_TRUE) && dataset.hasBasePlane;
     prepCfg.basePlaneY = dataset.hasBasePlane ? dataset.basePlaneY : basePlaneY;
     prepCfg.scaleMultiplier = scaleMultiplier;
-    prepCfg.taubinIterations = 3;
+    prepCfg.taubinIterations = 5;
 
     prepReport = s3d::prepareMeshFor3DPrinting(mesh, prepCfg);
     notify(4, 0.8f);

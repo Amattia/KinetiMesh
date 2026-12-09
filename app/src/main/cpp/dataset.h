@@ -33,6 +33,15 @@ struct ScanDataset {
     std::vector<ScanFrame> frames;
 
     bool loadFromDirectory(const std::string& dir);
+
+    /**
+     * Checks whether the camera optical axes converge tightly onto a point that
+     * differs significantly from objectCenter (e.g. when ARCore had no plane hit
+     * at lock time and used a rough fallback). Updates objectCenter if the ray
+     * intersection fits significantly better.
+     * Returns true if objectCenter was updated.
+     */
+    bool refineBoundsFromCameraRays();
 };
 
 } // namespace s3d

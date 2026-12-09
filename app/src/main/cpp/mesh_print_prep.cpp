@@ -182,6 +182,25 @@ void taubinSmooth(TriangleMesh& mesh, int iterations) {
     }
 }
 
+void ensureOutwardWinding(TriangleMesh& mesh) {
+    if (mesh.faces.empty()) return;
+    double signedVol6 = 0.0;
+    for (const auto& f : mesh.faces) {
+        const Vec3& v0 = mesh.vertices[f[0]];
+        const Vec3& v1 = mesh.vertices[f[1]];
+        const Vec3& v2 = mesh.vertices[f[2]];
+        Vec3 c = v1.cross(v2);
+        signedVol6 += static_cast<double>(v0.x) * c.x +
+                      static_cast<double>(v0.y) * c.y +
+                      static_cast<double>(v0.z) * c.z;
+    }
+    if (signedVol6 < 0.0) {
+        for (auto& f : mesh.faces) {
+            std::swap(f[1], f[2]);
+        }
+    }
+}
+
 } // namespace
 
 void inspectMeshTopology(const TriangleMesh& mesh, PrintPrepReport& report) {
@@ -231,20 +250,27 @@ PrintPrepReport prepareMeshFor3DPrinting(TriangleMesh& mesh, const PrintPrepConf
     PrintPrepReport report;
     if (mesh.faces.empty()) return report;
 
-    // 1. Clip vertices below base plane (ARCore Y-up)
+    // 1. Clip vertices below base plane (ARCore Y-up) with safety guard against bad plane heights
     if (config.clipBasePlane) {
-        std::vector<std::array<uint32_t, 3>> kept;
-        kept.reserve(mesh.faces.size());
-        for (const auto& f : mesh.faces) {
-            if (mesh.vertices[f[0]].y >= config.basePlaneY &&
-                mesh.vertices[f[1]].y >= config.basePlaneY &&
-                mesh.vertices[f[2]].y >= config.basePlaneY) {
-                kept.push_back(f);
+        BoundingBox rawBb;
+        for (const auto& v : mesh.vertices) rawBb.expand(v);
+        float meshHeight = rawBb.max.y - rawBb.min.y;
+        // Only clip if basePlaneY lies in the lower half of the reconstructed mesh
+        if (meshHeight > 1e-4f && config.basePlaneY < rawBb.min.y + 0.45f * meshHeight) {
+            std::vector<std::array<uint32_t, 3>> kept;
+            kept.reserve(mesh.faces.size());
+            for (const auto& f : mesh.faces) {
+                if (mesh.vertices[f[0]].y >= config.basePlaneY &&
+                    mesh.vertices[f[1]].y >= config.basePlaneY &&
+                    mesh.vertices[f[2]].y >= config.basePlaneY) {
+                    kept.push_back(f);
+                }
             }
-        }
-        if (!kept.empty()) {
-            mesh.faces.swap(kept);
-            compactMesh(mesh);
+            // Never amputate >75% of the mesh due to a miscalibrated base plane
+            if (kept.size() >= mesh.faces.size() / 4) {
+                mesh.faces.swap(kept);
+                compactMesh(mesh);
+            }
         }
     }
 
@@ -274,6 +300,9 @@ PrintPrepReport prepareMeshFor3DPrinting(TriangleMesh& mesh, const PrintPrepConf
         v.y -= c.y;
         v.z -= minZ;
     }
+
+    // 6. Guarantee outward-facing normals (positive signed volume) for all 3D slicers & viewers
+    ensureOutwardWinding(mesh);
 
     inspectMeshTopology(mesh, report);
     return report;

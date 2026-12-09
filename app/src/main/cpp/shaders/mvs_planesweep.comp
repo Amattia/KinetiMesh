@@ -87,12 +87,6 @@ float computeZncc(int rx, int ry, float depth, int vIdx) {
     int k = 0;
 
     vec4 sIntr = srcViews[vIdx].intr;
-    mat3 R_rel = mat3(
-        srcViews[vIdx].r0.xyz,
-        srcViews[vIdx].r1.xyz,
-        srcViews[vIdx].r2.xyz
-    );
-    // Note: GLSL mat3 constructor takes columns; transpose if rows were packed:
     vec3 row0 = srcViews[vIdx].r0.xyz;
     vec3 row1 = srcViews[vIdx].r1.xyz;
     vec3 row2 = srcViews[vIdx].r2.xyz;
@@ -130,6 +124,9 @@ float computeZncc(int rx, int ry, float depth, int vIdx) {
 
     float meanR = sumR / float(count);
     float meanS = sumS / float(count);
+    // Reject gross brightness mismatch (e.g. dark object matching bright white wall)
+    if (abs(meanR - meanS) > 45.0) return -1.0;
+
     float num = 0.0, denR = 0.0, denS = 0.0;
     for (int i = 0; i < count; ++i) {
         float dr = refVals[i] - meanR;
@@ -138,8 +135,10 @@ float computeZncc(int rx, int ry, float depth, int vIdx) {
         denR += dr * dr;
         denS += ds * ds;
     }
-    float denom = sqrt(denR * denS);
-    return (denom > 15.0) ? (num / denom) : -1.0;
+    // Reject flat / low-variance gradients (std_dev < ~3.7 gray levels) that cause false ZNCC=0.95 peaks
+    float minVar = float(count) * 14.0;
+    if (denR < minVar || denS < minVar) return -1.0;
+    return num / sqrt(denR * denS);
 }
 
 void main() {
@@ -183,6 +182,7 @@ void main() {
     }
 
     int nViews = int(depthBounds.w);
+    int planes = clamp(numPlanes, 16, 72);
     float dMin = depthBounds.x;
     float dMax = depthBounds.y;
     float minZncc = depthBounds.z;
@@ -190,23 +190,22 @@ void main() {
     if (priorInfo.x > 0.5) {
         float pM = priorDepth[outIdx];
         if (pM > 0.08 && pM < 3.0) {
-            dMin = max(dMin, pM - 0.08);
-            dMax = min(dMax, pM + 0.08);
-            if (dMax <= dMin + 0.02) {
-                dMin = max(0.08, pM - 0.05);
-                dMax = pM + 0.05;
+            float lo = max(dMin, pM - 0.14);
+            float hi = min(dMax, pM + 0.14);
+            if (hi > lo + 0.04) {
+                dMin = lo;
+                dMax = hi;
             }
         }
     }
 
+    float scores[72];
     float bestScore = -1.0;
     int bestIdx = -1;
-    float prevScore = -1.0;
-    float nextScore = -1.0;
-    float bestPrev = -1.0;
+    int minValid = (nViews >= 2) ? 2 : 1;
 
-    for (int p = 0; p < numPlanes; ++p) {
-        float t = float(p) / float(max(1, numPlanes - 1));
+    for (int p = 0; p < planes; ++p) {
+        float t = float(p) / float(max(1, planes - 1));
         float candDepth = mix(dMin, dMax, t);
 
         float top1 = -1.0;
@@ -219,26 +218,39 @@ void main() {
             if (s > 0.0) valid++;
         }
         float agg = (top2 > -0.5) ? 0.5 * (top1 + top2) : top1;
+        scores[p] = agg;
 
-        if (p == bestIdx + 1) nextScore = agg;
-        if (valid >= 1 && agg > bestScore) {
-            bestPrev = prevScore;
+        if (valid >= minValid && agg > bestScore) {
             bestScore = agg;
             bestIdx = p;
-            nextScore = -1.0;
         }
-        prevScore = agg;
     }
 
     if (bestIdx >= 0 && bestScore >= minZncc) {
-        float refinedIdx = float(bestIdx);
-        if (bestIdx > 0 && bestIdx < numPlanes - 1 && bestPrev > -0.5 && nextScore > -0.5) {
-            float denom = 2.0 * (bestPrev - 2.0 * bestScore + nextScore);
-            if (abs(denom) > 1e-5) {
-                refinedIdx += clamp((bestPrev - nextScore) / denom, -0.5, 0.5);
+        // Peak uniqueness check: reject ambiguous flat/repetitive correlation curves
+        float secondBest = -1.0;
+        for (int p = 0; p < planes; ++p) {
+            if (abs(p - bestIdx) > 4 && scores[p] > secondBest) {
+                secondBest = scores[p];
             }
         }
-        float t = refinedIdx / float(max(1, numPlanes - 1));
+        if (bestScore - secondBest < 0.06) {
+            outDepth[outIdx] = 0.0;
+            outConf[outIdx] = 0.0;
+            return;
+        }
+
+        float refinedIdx = float(bestIdx);
+        if (bestIdx > 0 && bestIdx < planes - 1) {
+            float sL = scores[bestIdx - 1];
+            float sC = scores[bestIdx];
+            float sR = scores[bestIdx + 1];
+            float denom = 2.0 * (sL - 2.0 * sC + sR);
+            if (abs(denom) > 1e-5) {
+                refinedIdx += clamp((sL - sR) / denom, -0.5, 0.5);
+            }
+        }
+        float t = refinedIdx / float(max(1, planes - 1));
         outDepth[outIdx] = mix(dMin, dMax, t);
         outConf[outIdx] = clamp(bestScore, 0.0, 1.0);
     } else {

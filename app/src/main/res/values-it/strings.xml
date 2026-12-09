@@ -18,6 +18,16 @@
     <string name="tut_2_title">Due Modalità di Scansione</string>
     <string name="tut_2_desc">Usa Piatto Girevole con il tappetino A4 stampabile per la massima precisione sui piccoli oggetti, oppure Libera AR per girare attorno a oggetti grandi.</string>
 
+    <string name="tut_ar_levels_title">Libera AR: 3 Livelli di Altezza (36 foto)</string>
+    <string name="tut_ar_levels_desc">Gira a 360° attorno all\'oggetto su 3 altezze diverse tenendolo sempre centrato:</string>
+    <string name="ar_level_low_title">1. Foto in basso (anello esterno)</string>
+    <string name="ar_level_low_desc">Abbassa la vista all\'altezza dell\'oggetto (0°–18°) e gira attorno.</string>
+    <string name="ar_level_mid_title">2. Foto al centro (anello medio)</string>
+    <string name="ar_level_mid_desc">Tieni il dispositivo a mezza altezza inclinato (~30°) verso il centro.</string>
+    <string name="ar_level_high_title">3. Foto dall\'alto (anello interno)</string>
+    <string name="ar_level_high_desc">Alza il dispositivo quasi perpendicolare sopra l\'oggetto (&gt;42°).</string>
+    <string name="ar_dome_colors_hint">Ciano = dove sei ora • Verde = acquisito • Giallo = prossimo angolo</string>
+
     <string name="tut_3_title">Consigli per la Qualità</string>
     <string name="tut_3_desc">Posiziona l\'oggetto su una superficie ben illuminata con luce diffusa. Evita superfici lucide o trasparenti e muoviti piano con indicatore verde.</string>
 
@@ -57,12 +67,32 @@
     <string name="ar_go_back">Torna indietro</string>
     <string name="ar_sharp_ok">Nitidezza OK (%1$d)</string>
     <string name="ar_sharp_blur">Muovi più piano (%1$d)</string>
-    <string name="ar_radius_cm">Raggio oggetto: %1$d cm</string>
+    <string name="ar_radius_cm">Dimensione oggetto: %1$d cm</string>
     <string name="ar_lock_center">Blocca Oggetto al Centro</string>
     <string name="ar_status_init">Muovi lentamente il dispositivo per inizializzare ARCore...</string>
     <string name="ar_status_aim">Inquadra l\'oggetto e premi Blocca Oggetto al Centro</string>
     <string name="ar_status_min">Gira attorno all\'oggetto (%1$d/8 minimi)</string>
     <string name="ar_status_good">Ottimo! Continua a coprire gli angoli mancanti</string>
+    <string name="ar_plane_ready">Piano d\'appoggio rilevato ✓</string>
+    <string name="ar_surface_point">Superficie agganciata (muovi piano per il tavolo)</string>
+    <string name="ar_aim_reticle">Punta la base dell\'oggetto nel mirino</string>
+    <string name="ar_recenter_hint">Riporta l\'oggetto nel cerchio centrale</string>
+    <string name="ar_guide_right">Spostati a destra → (%1$s: %2$d/12)</string>
+    <string name="ar_guide_left">← Spostati a sinistra (%1$s: %2$d/12)</string>
+    <string name="ar_guide_up">↑ Alza il dispositivo per il giro superiore</string>
+    <string name="ar_guide_down">↓ Abbassa il dispositivo per il giro inferiore</string>
+    <string name="ar_guide_to_low">↓ Abbassa la vista ad altezza oggetto (Foto in basso)</string>
+    <string name="ar_guide_to_mid_up">↑ Porta il dispositivo a mezza altezza (Foto al centro)</string>
+    <string name="ar_guide_to_mid_down">↓ Abbassa leggermente a mezza altezza (Foto al centro)</string>
+    <string name="ar_guide_to_high">↑ Alza sopra l\'oggetto quasi perpendicolare (Foto dall\'alto)</string>
+    <string name="ar_guide_got_it">Ho capito</string>
+    <string name="ar_guide_back">Allontanati leggermente dall\'oggetto</string>
+    <string name="ar_guide_complete">✓ Scansione 360° completa! Premi Genera 3D</string>
+    <string name="ar_guide_ready">Copertura ottima (%1$d/36) — premi Genera 3D o continua</string>
+    <string name="ar_ring_low">In basso</string>
+    <string name="ar_ring_mid">Al centro</string>
+    <string name="ar_ring_high">Dall\'alto</string>
+    <string name="ar_dome_legend">Est: basso • Med • Int: alto</string>
 
     <string name="tt_mat_ok">Tappetino OK • %1$d°</string>
     <string name="tt_markers">Marker: %1$d/8</string>

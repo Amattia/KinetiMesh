@@ -18,6 +18,16 @@
     <string name="tut_2_title">Zwei Scan-Modi</string>
     <string name="tut_2_desc">Nutze den Drehteller-Modus mit der druckbaren A4-Matte für höchste Präzision oder den Freien AR-Modus für größere Objekte.</string>
 
+    <string name="tut_ar_levels_title">Freies AR: 3 Höhenstufen (36 Fotos)</string>
+    <string name="tut_ar_levels_desc">Gehe in 3 verschiedenen Höhen 360° um das Objekt und halte es mittig:</string>
+    <string name="ar_level_low_title">1. Fotos von unten (äußerer Ring)</string>
+    <string name="ar_level_low_desc">Gerät auf Objekthöhe absenken (0°–18°) und herumgehen.</string>
+    <string name="ar_level_mid_title">2. Fotos mittig (mittlerer Ring)</string>
+    <string name="ar_level_mid_desc">Auf halber Höhe leicht geneigt (~30°) zur Mitte filmen.</string>
+    <string name="ar_level_high_title">3. Fotos von oben (innerer Ring)</string>
+    <string name="ar_level_high_desc">Gerät fast senkrecht über das Objekt heben (&gt;42°).</string>
+    <string name="ar_dome_colors_hint">Cyan = aktuelle Position • Grün = erfasst • Gelb = nächster Winkel</string>
+
     <string name="tut_3_title">Tipps für beste Qualität</string>
     <string name="tut_3_desc">Sorge für gleichmäßiges Licht, vermeide glänzende oder transparente Oberflächen und bewege dich langsam bei grüner Schärfeanzeige.</string>
 
@@ -57,12 +67,32 @@
     <string name="ar_go_back">Zurück</string>
     <string name="ar_sharp_ok">Schärfe OK (%1$d)</string>
     <string name="ar_sharp_blur">Langsamer bewegen (%1$d)</string>
-    <string name="ar_radius_cm">Objektradius: %1$d cm</string>
+    <string name="ar_radius_cm">Objektgröße: %1$d cm</string>
     <string name="ar_lock_center">Objekt zentrieren</string>
     <string name="ar_status_init">Gerät langsam bewegen, um ARCore zu starten...</string>
     <string name="ar_status_aim">Objekt anvisieren und Objekt zentrieren tippen</string>
     <string name="ar_status_min">Um das Objekt gehen (%1$d/8 min.)</string>
     <string name="ar_status_good">Super! Weitere Winkel abdecken</string>
+    <string name="ar_plane_ready">Fläche erkannt ✓</string>
+    <string name="ar_surface_point">Oberfläche erfasst (leicht bewegen)</string>
+    <string name="ar_aim_reticle">Fadenkreuz auf die Objektbasis richten</string>
+    <string name="ar_recenter_hint">Objekt wieder in den mittleren Kreis bringen</string>
+    <string name="ar_guide_right">Nach rechts gehen → (%1$s: %2$d/12)</string>
+    <string name="ar_guide_left">← Nach links gehen (%1$s: %2$d/12)</string>
+    <string name="ar_guide_up">↑ Gerät für den oberen Ring anheben</string>
+    <string name="ar_guide_down">↓ Gerät für den unteren Ring absenken</string>
+    <string name="ar_guide_to_low">↓ Auf Objekthöhe absenken (Fotos von unten)</string>
+    <string name="ar_guide_to_mid_up">↑ Auf halbe Höhe zur Mitte anheben (Fotos mittig)</string>
+    <string name="ar_guide_to_mid_down">↓ Leicht auf halbe Höhe absenken (Fotos mittig)</string>
+    <string name="ar_guide_to_high">↑ Fast senkrecht über das Objekt heben (Fotos von oben)</string>
+    <string name="ar_guide_got_it">Verstanden</string>
+    <string name="ar_guide_back">Etwas weiter vom Objekt zurücktreten</string>
+    <string name="ar_guide_complete">✓ 360°-Scan vollständig! 3D erstellen tippen</string>
+    <string name="ar_guide_ready">Gute Abdeckung (%1$d/36) — 3D erstellen oder weiter</string>
+    <string name="ar_ring_low">Unten</string>
+    <string name="ar_ring_mid">Mitte</string>
+    <string name="ar_ring_high">Oben</string>
+    <string name="ar_dome_legend">Außen: tief • Mitte • Innen: hoch</string>
 
     <string name="tt_mat_ok">Matte OK • %1$d°</string>
     <string name="tt_markers">Marker: %1$d/8</string>

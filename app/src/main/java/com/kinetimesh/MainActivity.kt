@@ -136,14 +136,20 @@ private fun Scanner3DApp(filesDir: File) {
         }
     }
 
-    fun launchReconstruction(scanDir: File, frameCount: Int, basePlaneY: Float, qualityMode: Int) {
+    fun launchReconstruction(
+        scanDir: File,
+        frameCount: Int,
+        basePlaneY: Float,
+        qualityMode: Int,
+        clipBasePlane: Boolean = true
+    ) {
         ReconstructionService.resetState()
         val intent = Intent(context, ReconstructionService::class.java).apply {
             putExtra(ReconstructionService.EXTRA_SCAN_DIR, scanDir.absolutePath)
             putExtra(ReconstructionService.EXTRA_SCAN_NAME, "Scansione ${scans.size + 1}")
             putExtra(ReconstructionService.EXTRA_QUALITY_MODE, qualityMode)
             putExtra(ReconstructionService.EXTRA_SCALE_MULTIPLIER, 1.0f)
-            putExtra(ReconstructionService.EXTRA_CLIP_BASE, true)
+            putExtra(ReconstructionService.EXTRA_CLIP_BASE, clipBasePlane)
             putExtra(ReconstructionService.EXTRA_BASE_PLANE_Y, basePlaneY)
             putExtra(ReconstructionService.EXTRA_FRAME_COUNT, frameCount)
         }
@@ -295,8 +301,8 @@ private fun Scanner3DApp(filesDir: File) {
                     r.scanDir.deleteRecursively()
                     route = ScreenRoute.Home
                 },
-                onFinishCapture = { frameCount, basePlaneY, qualityMode ->
-                    launchReconstruction(r.scanDir, frameCount, basePlaneY, qualityMode)
+                onFinishCapture = { frameCount, basePlaneY, clipBasePlane, qualityMode ->
+                    launchReconstruction(r.scanDir, frameCount, basePlaneY, qualityMode, clipBasePlane)
                 }
             )
         }
@@ -308,7 +314,7 @@ private fun Scanner3DApp(filesDir: File) {
                     route = ScreenRoute.Home
                 },
                 onFinishCapture = { frameCount, basePlaneY, qualityMode ->
-                    launchReconstruction(r.scanDir, frameCount, basePlaneY, qualityMode)
+                    launchReconstruction(r.scanDir, frameCount, basePlaneY, qualityMode, clipBasePlane = true)
                 }
             )
         }

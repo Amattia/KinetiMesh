@@ -328,6 +328,122 @@ inline uint64_t edgeHash(int x, int y, int z, int axis) {
            static_cast<uint64_t>(axis);
 }
 
+struct OrientedPoint {
+    Vec3 p;
+    Vec3 n;
+    float w;
+};
+
+void restrictPoissonGrid(const std::vector<float>& fine, int Df, std::vector<float>& coarse, int Dc) {
+    coarse.assign(static_cast<size_t>(Dc) * Dc * Dc, 0.0f);
+    for (int z = 1; z < Dc - 1; ++z) {
+        for (int y = 1; y < Dc - 1; ++y) {
+            for (int x = 1; x < Dc - 1; ++x) {
+                int fx = x * 2, fy = y * 2, fz = z * 2;
+                float sum = 0.0f;
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float wz = (dz == 0) ? 2.0f : 1.0f;
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        float wy = (dy == 0) ? 2.0f : 1.0f;
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            float wx = (dx == 0) ? 2.0f : 1.0f;
+                            sum += (wx * wy * wz / 64.0f) *
+                                   fine[(static_cast<size_t>(fz + dz) * Df + (fy + dy)) * Df + (fx + dx)];
+                        }
+                    }
+                }
+                coarse[(static_cast<size_t>(z) * Dc + y) * Dc + x] = sum * 4.0f;
+            }
+        }
+    }
+}
+
+void prolongAddPoissonGrid(std::vector<float>& fine, int Df, const std::vector<float>& coarse, int Dc) {
+    for (int z = 1; z < Df - 1; ++z) {
+        float gz = z * 0.5f;
+        int z0 = static_cast<int>(gz);
+        float tz = gz - z0;
+        for (int y = 1; y < Df - 1; ++y) {
+            float gy = y * 0.5f;
+            int y0 = static_cast<int>(gy);
+            float ty = gy - y0;
+            for (int x = 1; x < Df - 1; ++x) {
+                float gx = x * 0.5f;
+                int x0 = static_cast<int>(gx);
+                float tx = gx - x0;
+                auto C = [&](int cx, int cy, int cz) {
+                    return coarse[(static_cast<size_t>(cz) * Dc + cy) * Dc + cx];
+                };
+                float c00 = C(x0, y0, z0) * (1.0f - tx) + C(x0 + 1, y0, z0) * tx;
+                float c10 = C(x0, y0 + 1, z0) * (1.0f - tx) + C(x0 + 1, y0 + 1, z0) * tx;
+                float c01 = C(x0, y0, z0 + 1) * (1.0f - tx) + C(x0 + 1, y0, z0 + 1) * tx;
+                float c11 = C(x0, y0 + 1, z0 + 1) * (1.0f - tx) + C(x0 + 1, y0 + 1, z0 + 1) * tx;
+                float c0 = c00 * (1.0f - ty) + c10 * ty;
+                float c1 = c01 * (1.0f - ty) + c11 * ty;
+                fine[(static_cast<size_t>(z) * Df + y) * Df + x] += c0 * (1.0f - tz) + c1 * tz;
+            }
+        }
+    }
+}
+
+void smoothPoissonGS(std::vector<float>& u, const std::vector<float>& rhs, int D, int iters) {
+    const size_t sZ = static_cast<size_t>(D) * D;
+    for (int it = 0; it < iters; ++it) {
+        for (int z = 1; z < D - 1; ++z) {
+            for (int y = 1; y < D - 1; ++y) {
+                size_t rb = (static_cast<size_t>(z) * D + y) * D;
+                for (int x = 1; x < D - 1; ++x) {
+                    size_t i = rb + x;
+                    u[i] = (u[i - 1] + u[i + 1] + u[i - D] + u[i + D] + u[i - sZ] + u[i + sZ] - rhs[i]) * (1.0f / 6.0f);
+                }
+            }
+        }
+    }
+}
+
+void solvePoissonVCycle(std::vector<float>& u, const std::vector<float>& rhs, int D) {
+    if (D <= 9) {
+        smoothPoissonGS(u, rhs, D, 40);
+        return;
+    }
+    smoothPoissonGS(u, rhs, D, 3);
+    const size_t sZ = static_cast<size_t>(D) * D;
+    std::vector<float> res(static_cast<size_t>(D) * D * D, 0.0f);
+    for (int z = 1; z < D - 1; ++z) {
+        for (int y = 1; y < D - 1; ++y) {
+            size_t rb = (static_cast<size_t>(z) * D + y) * D;
+            for (int x = 1; x < D - 1; ++x) {
+                size_t i = rb + x;
+                float lap = u[i - 1] + u[i + 1] + u[i - D] + u[i + D] + u[i - sZ] + u[i + sZ] - 6.0f * u[i];
+                res[i] = rhs[i] - lap;
+            }
+        }
+    }
+    int Dc = (D - 1) / 2 + 1;
+    std::vector<float> rhsC;
+    std::vector<float> eC(static_cast<size_t>(Dc) * Dc * Dc, 0.0f);
+    restrictPoissonGrid(res, D, rhsC, Dc);
+    solvePoissonVCycle(eC, rhsC, Dc);
+    prolongAddPoissonGrid(u, D, eC, Dc);
+    smoothPoissonGS(u, rhs, D, 3);
+}
+
+void smoothScalarField6(std::vector<float>& f, int D) {
+    std::vector<float> out = f;
+    const size_t sZ = static_cast<size_t>(D) * D;
+    for (int z = 1; z < D - 1; ++z) {
+        for (int y = 1; y < D - 1; ++y) {
+            size_t rb = (static_cast<size_t>(z) * D + y) * D;
+            for (int x = 1; x < D - 1; ++x) {
+                size_t i = rb + x;
+                out[i] = f[i] * 0.5f +
+                         (f[i - 1] + f[i + 1] + f[i - D] + f[i + D] + f[i - sZ] + f[i + sZ]) * (0.5f / 6.0f);
+            }
+        }
+    }
+    f.swap(out);
+}
+
 } // namespace
 
 TriangleMesh fuseAndExtractMesh(
@@ -339,84 +455,339 @@ TriangleMesh fuseAndExtractMesh(
     TriangleMesh mesh;
     if (dataset.frames.empty() || depthMaps.size() != dataset.frames.size()) return mesh;
 
-    const int D = std::max(32, config.gridDim);
-    const float span = dataset.objectRadius * 2.4f;
-    const float voxelSize = span / static_cast<float>(D);
-    const float truncDist = config.truncFactor * voxelSize;
-    const Vec3 origin = dataset.objectCenter - Vec3{span * 0.5f, span * 0.5f, span * 0.5f};
-
-    const size_t totalVoxels = static_cast<size_t>(D) * D * D;
-    std::vector<float> tsdf(totalVoxels, 1.0f);
-    std::vector<float> weights(totalVoxels, 0.0f);
-
     const int ds = std::max(1, config.downsampleFactor);
     const int N = static_cast<int>(dataset.frames.size());
-    const int numThreads = std::min(6, std::max(1, static_cast<int>(std::thread::hardware_concurrency())));
 
-    // 1. Multi-threaded TSDF Integration (disjoint z-slices per thread = lock-free)
+    // 1. Extract oriented 3D surface points from cross-view verified MVS depth maps
+    std::vector<OrientedPoint> pts;
+    pts.reserve(65536);
+    const float maxRadius = dataset.objectRadius * 1.28f;
+    const float maxRadius2 = maxRadius * maxRadius;
+
     for (int fIdx = 0; fIdx < N; ++fIdx) {
         const auto& dm = depthMaps[fIdx];
         if (dm.depthMeters.empty()) continue;
-
-        const auto& frame = dataset.frames[fIdx];
+        const auto& fr = dataset.frames[fIdx];
         Intrinsics intr{
             dm.width, dm.height,
-            frame.intrinsics.fx / ds,
-            frame.intrinsics.fy / ds,
-            frame.intrinsics.cx / ds,
-            frame.intrinsics.cy / ds
+            fr.intrinsics.fx / ds,
+            fr.intrinsics.fy / ds,
+            fr.intrinsics.cx / ds,
+            fr.intrinsics.cy / ds
         };
 
-        std::atomic<int> nextZ{0};
-        auto integrateWorker = [&]() {
-            while (true) {
-                int z = nextZ.fetch_add(1);
-                if (z >= D) break;
-                float wz = origin.z + (z + 0.5f) * voxelSize;
-                for (int y = 0; y < D; ++y) {
-                    float wy = origin.y + (y + 0.5f) * voxelSize;
-                    size_t rowBase = (static_cast<size_t>(z) * D + y) * D;
-                    for (int x = 0; x < D; ++x) {
-                        float wx = origin.x + (x + 0.5f) * voxelSize;
-                        Vec3 pCam = frame.pose.worldToCamera({wx, wy, wz});
-                        if (pCam.z <= 0.05f) continue;
+        for (int y = 1; y < dm.height - 1; ++y) {
+            for (int x = 1; x < dm.width - 1; ++x) {
+                float d = dm.depthMeters[y * dm.width + x];
+                if (d <= 0.0f) continue;
 
-                        Vec2 uv = intr.project(pCam);
-                        int u = static_cast<int>(std::round(uv.x));
-                        int v = static_cast<int>(std::round(uv.y));
-                        if (u < 0 || v < 0 || u >= dm.width || v >= dm.height) continue;
+                Vec3 pw = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x), static_cast<float>(y), d));
+                if ((pw - dataset.objectCenter).norm2() > maxRadius2) continue;
 
-                        float d = dm.depthMeters[v * dm.width + u];
-                        if (d <= 0.0f) continue;
+                Vec3 viewDir = (fr.pose.t_cw - pw).normalized();
+                Vec3 normal = viewDir;
 
-                        float sdf = d - pCam.z;
-                        if (sdf < -truncDist) continue;
+                float dL = dm.depthMeters[y * dm.width + (x - 1)];
+                float dR = dm.depthMeters[y * dm.width + (x + 1)];
+                float dU = dm.depthMeters[(y - 1) * dm.width + x];
+                float dD = dm.depthMeters[(y + 1) * dm.width + x];
+                if (dL > 0.0f && dR > 0.0f && dU > 0.0f && dD > 0.0f &&
+                    std::abs(dL - d) < 0.03f && std::abs(dR - d) < 0.03f &&
+                    std::abs(dU - d) < 0.03f && std::abs(dD - d) < 0.03f) {
+                    Vec3 pL = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x - 1), static_cast<float>(y), dL));
+                    Vec3 pR = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x + 1), static_cast<float>(y), dR));
+                    Vec3 pU = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x), static_cast<float>(y - 1), dU));
+                    Vec3 pD = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x), static_cast<float>(y + 1), dD));
+                    Vec3 crossN = (pR - pL).cross(pD - pU);
+                    if (crossN.norm() > 1e-6f) {
+                        crossN = crossN.normalized();
+                        if (crossN.dot(viewDir) < 0.0f) crossN = crossN * -1.0f;
+                        normal = (crossN * 0.75f + viewDir * 0.25f).normalized();
+                    }
+                }
+                float w = std::max(0.3f, dm.confidence[y * dm.width + x]);
+                pts.push_back({pw, normal, w});
+            }
+        }
+    }
 
-                        float normSdf = std::min(1.0f, sdf / truncDist);
-                        float w = std::max(0.2f, dm.confidence[v * dm.width + u]);
-                        size_t idx = rowBase + x;
-                        float wOld = weights[idx];
-                        float wNew = wOld + w;
-                        tsdf[idx] = (tsdf[idx] * wOld + normSdf * w) / wNew;
-                        weights[idx] = std::min(wNew, 50.0f);
+    if (pts.size() < 40) return mesh;
+    if (progressCb) progressCb(0.18f);
+
+    // 1b. Fast voxel-grid Statistical Outlier Removal (SOR) + normal-consistency filter
+    // Removes isolated stray 3D points & opposing-normal noise before Poisson reconstruction
+    const float span = dataset.objectRadius * 2.8f;
+    const Vec3 origin = dataset.objectCenter - Vec3{span * 0.5f, span * 0.5f, span * 0.5f};
+    const int coarseD = 32;
+    const float coarseVox = span / static_cast<float>(coarseD);
+    {
+        const size_t cTot = static_cast<size_t>(coarseD) * coarseD * coarseD;
+        std::vector<int> cCount(cTot, 0);
+        std::vector<Vec3> cNorm(cTot, {0.0f, 0.0f, 0.0f});
+        for (const auto& op : pts) {
+            int cx = std::clamp(static_cast<int>((op.p.x - origin.x) / coarseVox), 0, coarseD - 1);
+            int cy = std::clamp(static_cast<int>((op.p.y - origin.y) / coarseVox), 0, coarseD - 1);
+            int cz = std::clamp(static_cast<int>((op.p.z - origin.z) / coarseVox), 0, coarseD - 1);
+            size_t ci = (static_cast<size_t>(cz) * coarseD + cy) * coarseD + cx;
+            cCount[ci]++;
+            cNorm[ci] += op.n * op.w;
+        }
+        std::vector<OrientedPoint> filteredPts;
+        filteredPts.reserve(pts.size());
+        const int minNeighbors = (pts.size() > 1500) ? 5 : 2;
+        for (const auto& op : pts) {
+            int cx = std::clamp(static_cast<int>((op.p.x - origin.x) / coarseVox), 0, coarseD - 1);
+            int cy = std::clamp(static_cast<int>((op.p.y - origin.y) / coarseVox), 0, coarseD - 1);
+            int cz = std::clamp(static_cast<int>((op.p.z - origin.z) / coarseVox), 0, coarseD - 1);
+            int nbCnt = 0;
+            Vec3 nbNorm{0.0f, 0.0f, 0.0f};
+            for (int dz = -1; dz <= 1; ++dz) {
+                int nz = cz + dz;
+                if (nz < 0 || nz >= coarseD) continue;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    int ny = cy + dy;
+                    if (ny < 0 || ny >= coarseD) continue;
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int nx = cx + dx;
+                        if (nx < 0 || nx >= coarseD) continue;
+                        size_t ni = (static_cast<size_t>(nz) * coarseD + ny) * coarseD + nx;
+                        nbCnt += cCount[ni];
+                        nbNorm += cNorm[ni];
                     }
                 }
             }
-        };
-
-        std::vector<std::thread> pool;
-        pool.reserve(numThreads);
-        for (int t = 0; t < numThreads; ++t) pool.emplace_back(integrateWorker);
-        for (auto& th : pool) th.join();
-
-        if (progressCb) progressCb(0.65f * (fIdx + 1) / static_cast<float>(N));
+            if (nbCnt < minNeighbors) continue;
+            Vec3 avgN = nbNorm.normalized();
+            if (avgN.norm2() > 0.5f && op.n.dot(avgN) < 0.25f) continue;
+            filteredPts.push_back(op);
+        }
+        if (filteredPts.size() >= 40) {
+            pts.swap(filteredPts);
+        }
     }
 
-    // 2. Marching Cubes extraction with edge-vertex deduplication
+    // Estimate robust bottom Y of the object (3rd percentile of clean points) to prevent
+    // Poisson from ballooning downward into unobserved space under the table/support
+    std::vector<float> allYs;
+    allYs.reserve(pts.size());
+    for (const auto& op : pts) allYs.push_back(op.p.y);
+    std::sort(allYs.begin(), allYs.end());
+    float p03Y = allYs[allYs.size() * 3 / 100];
+    float p97Y = allYs[allYs.size() * 97 / 100];
+    float clipBottomY = p03Y;
+    if (dataset.hasBasePlane &&
+        dataset.basePlaneY >= p03Y - 0.02f &&
+        dataset.basePlaneY <= p03Y + 0.40f * (p97Y - p03Y)) {
+        clipBottomY = dataset.basePlaneY;
+    }
+
+    // Build a dilated 3D coarse envelope around clean points so Poisson cannot balloon far into empty space
+    const size_t cTot = static_cast<size_t>(coarseD) * coarseD * coarseD;
+    std::vector<uint8_t> envMask(cTot, 0);
+    for (const auto& op : pts) {
+        int cx = std::clamp(static_cast<int>((op.p.x - origin.x) / coarseVox), 0, coarseD - 1);
+        int cy = std::clamp(static_cast<int>((op.p.y - origin.y) / coarseVox), 0, coarseD - 1);
+        int cz = std::clamp(static_cast<int>((op.p.z - origin.z) / coarseVox), 0, coarseD - 1);
+        envMask[(static_cast<size_t>(cz) * coarseD + cy) * coarseD + cx] = 1;
+    }
+    // 3 passes of 3D dilation (~3 coarse cells = ~10% of span) + interior fill along X/Z scanlines
+    for (int pass = 0; pass < 3; ++pass) {
+        std::vector<uint8_t> nxt = envMask;
+        for (int z = 1; z < coarseD - 1; ++z) {
+            for (int y = 1; y < coarseD - 1; ++y) {
+                for (int x = 1; x < coarseD - 1; ++x) {
+                    size_t i = (static_cast<size_t>(z) * coarseD + y) * coarseD + x;
+                    if (envMask[i]) continue;
+                    if (envMask[i - 1] || envMask[i + 1] ||
+                        envMask[i - coarseD] || envMask[i + coarseD] ||
+                        envMask[i - coarseD * coarseD] || envMask[i + coarseD * coarseD]) {
+                        nxt[i] = 1;
+                    }
+                }
+            }
+        }
+        envMask.swap(nxt);
+    }
+    // Fill interior between min/max occupied X and Z per horizontal slice so solid object interiors stay inside envelope
+    for (int y = 0; y < coarseD; ++y) {
+        for (int z = 0; z < coarseD; ++z) {
+            int minX = coarseD, maxX = -1;
+            for (int x = 0; x < coarseD; ++x) {
+                if (envMask[(static_cast<size_t>(z) * coarseD + y) * coarseD + x]) {
+                    minX = std::min(minX, x);
+                    maxX = std::max(maxX, x);
+                }
+            }
+            for (int x = minX; x <= maxX; ++x) {
+                envMask[(static_cast<size_t>(z) * coarseD + y) * coarseD + x] = 1;
+            }
+        }
+    }
+
+    if (progressCb) progressCb(0.24f);
+
+    // 2. Multi-Grid Screened Poisson Surface Reconstruction (naturally bridges flat untextured
+    // faces like cardboard boxes & smooth fabrics into a closed watertight manifold solid)
+    const int D = (config.gridDim >= 110) ? 129 : 65; // Power-of-2 + 1 for V-cycle multigrid
+    const float voxelSize = span / static_cast<float>(D - 1);
+    const size_t totalVoxels = static_cast<size_t>(D) * D * D;
+
+    std::vector<float> vx(totalVoxels, 0.0f);
+    std::vector<float> vy(totalVoxels, 0.0f);
+    std::vector<float> vz(totalVoxels, 0.0f);
+    std::vector<float> vw(totalVoxels, 0.0f);
+
+    for (const auto& op : pts) {
+        float gx = (op.p.x - origin.x) / voxelSize;
+        float gy = (op.p.y - origin.y) / voxelSize;
+        float gz = (op.p.z - origin.z) / voxelSize;
+        int ix = static_cast<int>(std::floor(gx));
+        int iy = static_cast<int>(std::floor(gy));
+        int iz = static_cast<int>(std::floor(gz));
+        if (ix < 2 || iy < 2 || iz < 2 || ix >= D - 3 || iy >= D - 3 || iz >= D - 3) continue;
+
+        float fx = gx - ix, fy = gy - iy, fz = gz - iz;
+        for (int dz = 0; dz <= 1; ++dz) {
+            float wz = dz ? fz : (1.0f - fz);
+            for (int dy = 0; dy <= 1; ++dy) {
+                float wy = dy ? fy : (1.0f - fy);
+                for (int dx = 0; dx <= 1; ++dx) {
+                    float wx = dx ? fx : (1.0f - fx);
+                    float w = wx * wy * wz * op.w;
+                    size_t idx = (static_cast<size_t>(iz + dz) * D + (iy + dy)) * D + (ix + dx);
+                    vx[idx] += op.n.x * w;
+                    vy[idx] += op.n.y * w;
+                    vz[idx] += op.n.z * w;
+                    vw[idx] += w;
+                }
+            }
+        }
+    }
+
+    // Equalize sampling density so high-texture edges do not overpower sparser faces
+    for (size_t i = 0; i < totalVoxels; ++i) {
+        if (vw[i] > 1e-4f) {
+            float inv = 1.0f / std::pow(vw[i], 0.75f);
+            vx[i] *= inv;
+            vy[i] *= inv;
+            vz[i] *= inv;
+        }
+    }
+    std::vector<float>().swap(vw);
+
+    // Scale vector-field smoothing radius with grid resolution so 129^3 has smooth walls without pimples
+    const int smoothPasses = (D >= 120) ? 3 : 1;
+    for (int sp = 0; sp < smoothPasses; ++sp) {
+        smoothScalarField6(vx, D);
+        smoothScalarField6(vy, D);
+        smoothScalarField6(vz, D);
+    }
+
+    // Compute divergence rhs = div(V)
+    std::vector<float> rhs(totalVoxels, 0.0f);
+    const size_t sZ = static_cast<size_t>(D) * D;
+    for (int z = 1; z < D - 1; ++z) {
+        for (int y = 1; y < D - 1; ++y) {
+            size_t rb = (static_cast<size_t>(z) * D + y) * D;
+            for (int x = 1; x < D - 1; ++x) {
+                size_t i = rb + x;
+                rhs[i] = 0.5f * ((vx[i + 1] - vx[i - 1]) +
+                                 (vy[i + D] - vy[i - D]) +
+                                 (vz[i + sZ] - vz[i - sZ]));
+            }
+        }
+    }
+    std::vector<float>().swap(vx);
+    std::vector<float>().swap(vy);
+    std::vector<float>().swap(vz);
+
+    if (progressCb) progressCb(0.35f);
+
+    // Solve Lap(chi) = div(V) via Multi-Grid V-cycles
+    std::vector<float> chi(totalVoxels, 0.0f);
+    const int numCycles = (D >= 120) ? 8 : 6;
+    for (int c = 0; c < numCycles; ++c) {
+        solvePoissonVCycle(chi, rhs, D);
+        if (progressCb) progressCb(0.35f + 0.35f * (c + 1) / static_cast<float>(numCycles));
+    }
+    std::vector<float>().swap(rhs);
+
+    // Compute Kazhdan iso-value = weighted mean of chi at all oriented surface points
+    double isoSum = 0.0;
+    double isoW = 0.0;
+    for (const auto& op : pts) {
+        float gx = (op.p.x - origin.x) / voxelSize;
+        float gy = (op.p.y - origin.y) / voxelSize;
+        float gz = (op.p.z - origin.z) / voxelSize;
+        int ix = static_cast<int>(std::round(gx));
+        int iy = static_cast<int>(std::round(gy));
+        int iz = static_cast<int>(std::round(gz));
+        if (ix < 1 || iy < 1 || iz < 1 || ix >= D - 1 || iy >= D - 1 || iz >= D - 1) continue;
+        isoSum += chi[(static_cast<size_t>(iz) * D + iy) * D + ix] * op.w;
+        isoW += op.w;
+    }
+    float iso = (isoW > 0.0) ? static_cast<float>(isoSum / isoW) : 0.0f;
+    float sign = (0.0f - iso >= 0.0f) ? 1.0f : -1.0f;
+
+    // Convert binary coarse envelope into a smooth float field [0..1] (3 smoothing passes)
+    // so trilinear sampling on the fine grid never creates blocky voxel-step artifacts
+    std::vector<float> envSmooth(cTot, 0.0f);
+    for (size_t i = 0; i < cTot; ++i) envSmooth[i] = envMask[i] ? 1.0f : 0.0f;
+    for (int sp = 0; sp < 3; ++sp) smoothScalarField6(envSmooth, coarseD);
+
+    auto sampleEnvTrilinear = [&](float gx, float gy, float gz) -> float {
+        float fx = std::clamp(gx * (coarseD - 1), 0.0f, static_cast<float>(coarseD - 1) - 1e-4f);
+        float fy = std::clamp(gy * (coarseD - 1), 0.0f, static_cast<float>(coarseD - 1) - 1e-4f);
+        float fz = std::clamp(gz * (coarseD - 1), 0.0f, static_cast<float>(coarseD - 1) - 1e-4f);
+        int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy), z0 = static_cast<int>(fz);
+        float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        auto E = [&](int x, int y, int z) {
+            return envSmooth[(static_cast<size_t>(z) * coarseD + y) * coarseD + x];
+        };
+        float c00 = E(x0, y0, z0) * (1.0f - tx) + E(x0 + 1, y0, z0) * tx;
+        float c10 = E(x0, y0 + 1, z0) * (1.0f - tx) + E(x0 + 1, y0 + 1, z0) * tx;
+        float c01 = E(x0, y0, z0 + 1) * (1.0f - tx) + E(x0 + 1, y0, z0 + 1) * tx;
+        float c11 = E(x0, y0 + 1, z0 + 1) * (1.0f - tx) + E(x0 + 1, y0 + 1, z0 + 1) * tx;
+        float c0 = c00 * (1.0f - ty) + c10 * ty;
+        float c1 = c01 * (1.0f - ty) + c11 * ty;
+        return c0 * (1.0f - tz) + c1 * tz;
+    };
+
+    // Shift scalar field so surface = 0, inside < 0, outside > 0, and cleanly flatten/trim
+    // any unobserved underside Poisson balloon below clipBottomY or outside the smooth envelope
+    const float rampWidth = voxelSize * 2.5f;
+    const float invD1 = 1.0f / static_cast<float>(D - 1);
+    for (int z = 0; z < D; ++z) {
+        float nz = z * invD1;
+        for (int y = 0; y < D; ++y) {
+            float wy = origin.y + (y + 0.5f) * voxelSize;
+            float ny = y * invD1;
+            size_t rb = (static_cast<size_t>(z) * D + y) * D;
+            for (int x = 0; x < D; ++x) {
+                size_t idx = rb + x;
+                float val = sign * (chi[idx] - iso);
+                // Clean flat base below the lowest observed points (no puffy underside balloon)
+                if (wy < clipBottomY) {
+                    float below = (clipBottomY - wy) / rampWidth;
+                    val = std::max(val, below * 0.25f);
+                }
+                // Smooth envelope push outside the dilated point-cloud hull (zero blocky edges)
+                float env = sampleEnvTrilinear(x * invD1, ny, nz);
+                if (env < 0.35f) {
+                    val = std::max(val, (0.35f - env) * 0.6f);
+                }
+                chi[idx] = val;
+            }
+        }
+    }
+    // 1 final light smoothing pass on chi to soften the flat-base bevel cleanly
+    smoothScalarField6(chi, D);
+
+    // 3. Marching Cubes extraction of the closed zero-level surface
     return extractMarchingCubesFromField(
-        tsdf, &weights, D, origin, voxelSize,
+        chi, nullptr, D, origin, voxelSize,
         [&](float p) {
-            if (progressCb) progressCb(0.65f + 0.35f * p);
+            if (progressCb) progressCb(0.70f + 0.30f * p);
         }
     );
 }

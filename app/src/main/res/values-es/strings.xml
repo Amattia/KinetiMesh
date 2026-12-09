@@ -18,6 +18,16 @@
     <string name="tut_2_title">Dos Modos de Escaneo</string>
     <string name="tut_2_desc">Usa Plato Giratorio con la plantilla A4 imprimible para máxima precisión en piezas pequeñas, o AR Libre para rodear objetos grandes.</string>
 
+    <string name="tut_ar_levels_title">AR Libre: 3 Niveles de Altura (36 fotos)</string>
+    <string name="tut_ar_levels_desc">Rodea el objeto 360° a 3 alturas distintas manteniéndolo siempre centrado:</string>
+    <string name="ar_level_low_title">1. Fotos abajo (anillo exterior)</string>
+    <string name="ar_level_low_desc">Baja la vista a la altura del objeto (0°–18°) y rodéalo.</string>
+    <string name="ar_level_mid_title">2. Fotos al centro (anillo medio)</string>
+    <string name="ar_level_mid_desc">Sujeta a media altura inclinado (~30°) hacia el centro.</string>
+    <string name="ar_level_high_title">3. Fotos desde arriba (anillo interior)</string>
+    <string name="ar_level_high_desc">Sube el dispositivo casi perpendicular sobre el objeto (&gt;42°).</string>
+    <string name="ar_dome_colors_hint">Cian = posición actual • Verde = capturado • Amarillo = siguiente</string>
+
     <string name="tut_3_title">Consejos de Calidad</string>
     <string name="tut_3_desc">Coloca el objeto con luz uniforme. Evita superficies brillantes o transparentes y muévete despacio cuando la nitidez esté en verde.</string>
 
@@ -57,12 +67,32 @@
     <string name="ar_go_back">Volver</string>
     <string name="ar_sharp_ok">Nitidez OK (%1$d)</string>
     <string name="ar_sharp_blur">Muévete más despacio (%1$d)</string>
-    <string name="ar_radius_cm">Radio objeto: %1$d cm</string>
+    <string name="ar_radius_cm">Tamaño objeto: %1$d cm</string>
     <string name="ar_lock_center">Fijar Objeto al Centro</string>
     <string name="ar_status_init">Mueve despacio el dispositivo para iniciar ARCore...</string>
     <string name="ar_status_aim">Enfoca el objeto y pulsa Fijar Objeto al Centro</string>
     <string name="ar_status_min">Rodea el objeto (%1$d/8 mín.)</string>
     <string name="ar_status_good">¡Genial! Sigue cubriendo los ángulos restantes</string>
+    <string name="ar_plane_ready">Plano de apoyo detectado ✓</string>
+    <string name="ar_surface_point">Superficie detectada (mueve suave)</string>
+    <string name="ar_aim_reticle">Apunta la base del objeto en la mira</string>
+    <string name="ar_recenter_hint">Devuelve el objeto al círculo central</string>
+    <string name="ar_guide_right">Muévete a la derecha → (%1$s: %2$d/12)</string>
+    <string name="ar_guide_left">← Muévete a la izquierda (%1$s: %2$d/12)</string>
+    <string name="ar_guide_up">↑ Sube el dispositivo para el anillo superior</string>
+    <string name="ar_guide_down">↓ Baja el dispositivo para el anillo inferior</string>
+    <string name="ar_guide_to_low">↓ Baja la vista a la altura del objeto (Fotos abajo)</string>
+    <string name="ar_guide_to_mid_up">↑ Sube a media altura hacia el centro (Fotos al centro)</string>
+    <string name="ar_guide_to_mid_down">↓ Baja ligeramente a media altura (Fotos al centro)</string>
+    <string name="ar_guide_to_high">↑ Sube perpendicular sobre el objeto (Fotos arriba)</string>
+    <string name="ar_guide_got_it">Entendido</string>
+    <string name="ar_guide_back">Aléjate un poco del objeto</string>
+    <string name="ar_guide_complete">✓ ¡Escaneo 360° completo! Pulsa Crear 3D</string>
+    <string name="ar_guide_ready">Gran cobertura (%1$d/36) — pulsa Crear 3D o sigue</string>
+    <string name="ar_ring_low">Abajo</string>
+    <string name="ar_ring_mid">Al centro</string>
+    <string name="ar_ring_high">Arriba</string>
+    <string name="ar_dome_legend">Ext: bajo • Med • Int: alto</string>
 
     <string name="tt_mat_ok">Plantilla OK • %1$d°</string>
     <string name="tt_markers">Marcadores: %1$d/8</string>

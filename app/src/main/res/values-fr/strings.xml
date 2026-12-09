@@ -18,6 +18,16 @@
     <string name="tut_2_title">Deux Modes de Scan</string>
     <string name="tut_2_desc">Utilisez le Plateau Tournant avec le tapis A4 imprimable pour une précision maximale, ou le Mode AR Libre pour tourner autour de l\'objet.</string>
 
+    <string name="tut_ar_levels_title">AR Libre : 3 Hauteurs (36 photos)</string>
+    <string name="tut_ar_levels_desc">Tournez à 360° autour de l\'objet à 3 hauteurs différentes en le gardant centré :</string>
+    <string name="ar_level_low_title">1. Photos en bas (anneau externe)</string>
+    <string name="ar_level_low_desc">Baissez la vue au niveau de l\'objet (0°–18°) et tournez autour.</string>
+    <string name="ar_level_mid_title">2. Photos au centre (anneau moyen)</string>
+    <string name="ar_level_mid_desc">Tenez l\'appareil incliné à mi-hauteur (~30°) vers le centre.</string>
+    <string name="ar_level_high_title">3. Photos d\'en haut (anneau interne)</string>
+    <string name="ar_level_high_desc">Levez l\'appareil presque à la verticale au-dessus (&gt;42°).</string>
+    <string name="ar_dome_colors_hint">Cyan = position actuelle • Vert = capturé • Jaune = suivant</string>
+
     <string name="tut_3_title">Conseils de Qualité</string>
     <string name="tut_3_desc">Placez l\'objet sous un éclairage diffus. Évitez les surfaces brillantes ou transparentes et bougez lentement lorsque la netteté est verte.</string>
 
@@ -57,12 +67,32 @@
     <string name="ar_go_back">Retour</string>
     <string name="ar_sharp_ok">Netteté OK (%1$d)</string>
     <string name="ar_sharp_blur">Bougez plus lentement (%1$d)</string>
-    <string name="ar_radius_cm">Rayon objet : %1$d cm</string>
+    <string name="ar_radius_cm">Taille objet : %1$d cm</string>
     <string name="ar_lock_center">Verrouiller au Centre</string>
     <string name="ar_status_init">Bougez lentement pour initialiser ARCore...</string>
     <string name="ar_status_aim">Cadrez l\'objet et appuyez sur Verrouiller au Centre</string>
     <string name="ar_status_min">Tournez autour de l\'objet (%1$d/8 min)</string>
     <string name="ar_status_good">Parfait ! Continuez à couvrir les angles manquants</string>
+    <string name="ar_plane_ready">Plan de support détecté ✓</string>
+    <string name="ar_surface_point">Surface accrochée (bougez légèrement)</string>
+    <string name="ar_aim_reticle">Visez la base de l\'objet avec le réticule</string>
+    <string name="ar_recenter_hint">Ramenez l\'objet dans le cercle central</string>
+    <string name="ar_guide_right">Déplacez-vous à droite → (%1$s : %2$d/12)</string>
+    <string name="ar_guide_left">← Déplacez-vous à gauche (%1$s : %2$d/12)</string>
+    <string name="ar_guide_up">↑ Levez l\'appareil pour l\'anneau supérieur</string>
+    <string name="ar_guide_down">↓ Baissez l\'appareil pour l\'anneau inférieur</string>
+    <string name="ar_guide_to_low">↓ Baissez la vue au niveau de l\'objet (Photos en bas)</string>
+    <string name="ar_guide_to_mid_up">↑ Montez à mi-hauteur vers le centre (Photos au centre)</string>
+    <string name="ar_guide_to_mid_down">↓ Baissez légèrement à mi-hauteur (Photos au centre)</string>
+    <string name="ar_guide_to_high">↑ Levez à la verticale au-dessus (Photos d\'en haut)</string>
+    <string name="ar_guide_got_it">Compris</string>
+    <string name="ar_guide_back">Reculez légèrement de l\'objet</string>
+    <string name="ar_guide_complete">✓ Scan 360° terminé ! Appuyez sur Créer 3D</string>
+    <string name="ar_guide_ready">Excellente couverture (%1$d/36) — Créer 3D ou continuer</string>
+    <string name="ar_ring_low">En bas</string>
+    <string name="ar_ring_mid">Au centre</string>
+    <string name="ar_ring_high">D\'en haut</string>
+    <string name="ar_dome_legend">Ext : bas • Moy • Int : haut</string>
 
     <string name="tt_mat_ok">Tapis OK • %1$d°</string>
     <string name="tt_markers">Marqueurs : %1$d/8</string>

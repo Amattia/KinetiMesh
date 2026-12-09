@@ -8,7 +8,7 @@ namespace s3d {
 
 struct TsdfConfig {
     int gridDim = 160;          // 160^3 = 4.096M voxels (~32MB RAM)
-    float truncFactor = 3.0f;   // Truncation distance = truncFactor * voxelSize
+    float truncFactor = 5.0f;   // Truncation distance = max(12mm, truncFactor * voxelSize)
     int downsampleFactor = 2;   // Must match MvsConfig::downsampleFactor
 };
 

@@ -1,6 +1,7 @@
-﻿package com.kinetimesh
+package com.kinetimesh
 
 import com.kinetimesh.ar.CoverageDome
+import com.kinetimesh.ar.GuidanceAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,5 +30,30 @@ class CoverageDomeTest {
         assertTrue(s2 in 24 until 36)
         dome.markSectorCaptured(s2)
         assertEquals(2, dome.capturedCount())
+    }
+
+    @Test
+    fun `computes directional guidance across rings until completion`() {
+        val dome = CoverageDome(azimuthBins = 12, elevationRings = 3)
+        val center = floatArrayOf(0f, 0f, 0f)
+        val lowCam = floatArrayOf(0.5f, 0.05f, 0f) // ring 0
+
+        // Initially recommends moving right along ring 0
+        val g1 = dome.computeGuidance(lowCam, center)
+        assertEquals(0, g1.currentRing)
+        assertEquals(GuidanceAction.MOVE_RIGHT, g1.action)
+        assertTrue(g1.nextTargetSector in 0 until 12)
+
+        // Complete entire ring 0 -> should tell user to raise device (MOVE_UP)
+        for (i in 0 until 12) dome.markSectorCaptured(i)
+        val g2 = dome.computeGuidance(lowCam, center)
+        assertEquals(GuidanceAction.MOVE_UP, g2.action)
+        assertTrue(g2.nextTargetSector in 12 until 24)
+
+        // Complete all 36 sectors -> COMPLETE
+        for (i in 12 until 36) dome.markSectorCaptured(i)
+        assertTrue(dome.isComplete())
+        val g3 = dome.computeGuidance(lowCam, center)
+        assertEquals(GuidanceAction.COMPLETE, g3.action)
     }
 }

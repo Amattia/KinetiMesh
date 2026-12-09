@@ -2,8 +2,65 @@
 #include <fstream>
 #include <sstream>
 #include <cstdio>
+#include <cmath>
+#include <algorithm>
 
 namespace s3d {
+
+namespace {
+
+bool solve3x3(float A[3][3], float b[3], float x[3]) {
+    float M[3][4];
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) M[r][c] = A[r][c];
+        M[r][3] = b[r];
+    }
+    for (int i = 0; i < 3; ++i) {
+        int piv = i;
+        float best = std::abs(M[i][i]);
+        for (int r = i + 1; r < 3; ++r) {
+            if (std::abs(M[r][i]) > best) {
+                best = std::abs(M[r][i]);
+                piv = r;
+            }
+        }
+        if (best < 1e-6f) return false;
+        if (piv != i) {
+            for (int c = i; c < 4; ++c) std::swap(M[i][c], M[piv][c]);
+        }
+        for (int r = i + 1; r < 3; ++r) {
+            float f = M[r][i] / M[i][i];
+            for (int c = i; c < 4; ++c) M[r][c] -= f * M[i][c];
+        }
+    }
+    for (int i = 2; i >= 0; --i) {
+        float s = M[i][3];
+        for (int c = i + 1; c < 3; ++c) s -= M[i][c] * x[c];
+        x[i] = s / M[i][i];
+    }
+    return true;
+}
+
+float meanRayDistToPoint(const std::vector<ScanFrame>& frames, const Vec3& pt) {
+    double sum = 0.0;
+    int cnt = 0;
+    for (const auto& f : frames) {
+        Vec3 d{f.pose.R_cw.m[2], f.pose.R_cw.m[5], f.pose.R_cw.m[8]};
+        d = d.normalized();
+        Vec3 diff = pt - f.pose.t_cw;
+        float proj = diff.dot(d);
+        if (proj <= 0.05f) {
+            sum += diff.norm();
+        } else {
+            Vec3 perp = diff - d * proj;
+            sum += perp.norm();
+        }
+        ++cnt;
+    }
+    return cnt > 0 ? static_cast<float>(sum / cnt) : 999.0f;
+}
+
+} // namespace
 
 bool ScanFrame::loadLuma() {
     if (!luma.empty()) return true;
@@ -60,6 +117,10 @@ bool ScanDataset::loadFromDirectory(const std::string& dir) {
         } else if (tag == "base_plane_y") {
             iss >> basePlaneY;
             hasBasePlane = true;
+        } else if (tag == "base_plane_valid") {
+            int v = 1;
+            iss >> v;
+            hasBasePlane = (v != 0);
         } else if (tag == "frame") {
             ScanFrame f;
             iss >> f.index
@@ -84,6 +145,75 @@ bool ScanDataset::loadFromDirectory(const std::string& dir) {
     }
 
     return !frames.empty();
+}
+
+bool ScanDataset::refineBoundsFromCameraRays() {
+    if (frames.size() < 6) return false;
+
+    // Solve closest point to all camera optical axes: min sum || (I - d d^T)(x - o) ||^2
+    float A[3][3] = {};
+    float b[3] = {};
+    for (const auto& f : frames) {
+        Vec3 d{f.pose.R_cw.m[2], f.pose.R_cw.m[5], f.pose.R_cw.m[8]};
+        float dn = d.norm();
+        if (dn < 1e-6f) continue;
+        d /= dn;
+        const float dv[3] = {d.x, d.y, d.z};
+        const float ov[3] = {f.pose.t_cw.x, f.pose.t_cw.y, f.pose.t_cw.z};
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                float P = (r == c ? 1.0f : 0.0f) - dv[r] * dv[c];
+                A[r][c] += P;
+                b[r] += P * ov[c];
+            }
+        }
+    }
+
+    float sol[3] = {};
+    if (!solve3x3(A, b, sol)) return false;
+    Vec3 rayCenter{sol[0], sol[1], sol[2]};
+
+    // Ensure cameras actually surround / view rayCenter from the front
+    int frontCount = 0;
+    float minCamDist = 1e9f;
+    for (const auto& f : frames) {
+        Vec3 pc = f.pose.worldToCamera(rayCenter);
+        if (pc.z > 0.12f && pc.z < 3.0f) {
+            ++frontCount;
+            minCamDist = std::min(minCamDist, pc.z);
+        }
+    }
+    if (frontCount < static_cast<int>(frames.size() * 3 / 4)) return false;
+
+    float shift = (rayCenter - objectCenter).norm();
+    float curErr = meanRayDistToPoint(frames, objectCenter);
+    float newErr = meanRayDistToPoint(frames, rayCenter);
+
+    bool updated = false;
+    // Only override if current center is noticeably off and ray intersection fits much better
+    if (shift > 0.05f && newErr < 0.12f && newErr < curErr * 0.75f) {
+        objectCenter = rayCenter;
+        updated = true;
+    }
+
+    // Sanity check: if basePlaneY was set above objectCenter (e.g. bad fallback), disable clipping
+    if (hasBasePlane && basePlaneY >= objectCenter.y) {
+        hasBasePlane = false;
+    }
+
+    // Ensure objectRadius isn't way smaller than distance from center down to valid base plane
+    if (hasBasePlane) {
+        float distToPlane = objectCenter.y - basePlaneY;
+        if (distToPlane > objectRadius * 0.95f && distToPlane < 0.55f) {
+            objectRadius = std::min(0.45f, distToPlane * 1.15f);
+        }
+    }
+    // Also ensure objectRadius stays safely inside the closest camera distance
+    if (minCamDist > 0.25f && objectRadius > minCamDist * 0.85f) {
+        objectRadius = std::max(0.10f, minCamDist * 0.85f);
+    }
+
+    return updated;
 }
 
 } // namespace s3d

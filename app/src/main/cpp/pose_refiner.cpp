@@ -133,7 +133,7 @@ bool triangulateMidpoint(
 
     Vec3 pA = oA + dA * s;
     Vec3 pB = oB + dB * t;
-    if ((pA - pB).norm() > 0.04f) return false; // 4cm ray gap rejection
+    if ((pA - pB).norm() > 0.015f) return false; // 1.5cm ray gap rejection
     outWorld = (pA + pB) * 0.5f;
     return true;
 }
@@ -204,48 +204,98 @@ PoseRefineStats refineCameraPoses(
     }
     if (progressCb) progressCb(0.25f);
 
-    // 2. Match consecutive pairs (i, i+1) and (i, i+2) using guided epipolar search
+    // 2. Match consecutive pairs (i, i+1) and (i, i+2) using epipolar-line guided search
     std::vector<MatchObs> matches;
     for (int i = 0; i < N - 1; ++i) {
         if (!dataset.frames[i].loadLuma()) continue;
         const auto& fA = dataset.frames[i];
-        float objDist = std::max(0.15f, (dataset.objectCenter - fA.pose.t_cw).norm());
+        float objDist = std::max(0.18f, (dataset.objectCenter - fA.pose.t_cw).norm());
+        float dMin = std::max(0.10f, objDist - dataset.objectRadius * 1.5f);
+        float dMax = std::max(dMin + 0.15f, objDist + dataset.objectRadius * 1.5f);
+        const int depthSteps = 24;
 
         for (int step = 1; step <= 2 && (i + step) < N; ++step) {
             int j = i + step;
             if (!dataset.frames[j].loadLuma()) continue;
             const auto& fB = dataset.frames[j];
 
-            for (const auto& kp : allCorners[i]) {
-                // Project approximate 3D point at object distance into frame B as search center
-                Vec3 pApproxWorld = fA.pose.cameraToWorld(fA.intrinsics.unproject(kp.x, kp.y, objDist));
-                Vec3 pApproxCamB = fB.pose.worldToCamera(pApproxWorld);
-                if (pApproxCamB.z <= 0.05f) continue;
-                Vec2 guessB = fB.intrinsics.project(pApproxCamB);
+            // Skip pairs with tiny baseline or excessive viewing angle difference
+            float baseline = (fB.pose.t_cw - fA.pose.t_cw).norm();
+            Vec3 fwdA{fA.pose.R_cw.m[2], fA.pose.R_cw.m[5], fA.pose.R_cw.m[8]};
+            Vec3 fwdB{fB.pose.R_cw.m[2], fB.pose.R_cw.m[5], fB.pose.R_cw.m[8]};
+            if (baseline < 0.02f || baseline > 0.45f || fwdA.dot(fwdB) < 0.65f) {
+                dataset.frames[j].unloadLuma();
+                continue;
+            }
 
-                float bestScore = 0.82f;
+            for (const auto& kp : allCorners[i]) {
+                Vec3 rayA = fA.intrinsics.unproject(kp.x, kp.y, 1.0f);
+                float bestScore = 0.85f;
                 Vec2 bestPtB{};
-                const int searchR = 24;
-                for (int dy = -searchR; dy <= searchR; dy += 2) {
-                    for (int dx = -searchR; dx <= searchR; dx += 2) {
-                        float cx = guessB.x + dx;
-                        float cy = guessB.y + dy;
-                        float zncc = computeZNCC7x7(
-                            fA.luma.data(), fA.intrinsics.width, fA.intrinsics.height, kp.x, kp.y,
-                            fB.luma.data(), fB.intrinsics.width, fB.intrinsics.height, cx, cy
-                        );
-                        if (zncc > bestScore) {
-                            bestScore = zncc;
-                            bestPtB = {cx, cy};
+                bool found = false;
+
+                // Sweep along the epipolar line for candidate depths in [dMin, dMax]
+                for (int s = 0; s <= depthSteps; ++s) {
+                    float dCand = dMin + (dMax - dMin) * (static_cast<float>(s) / depthSteps);
+                    Vec3 pWorld = fA.pose.cameraToWorld(rayA * dCand);
+                    Vec3 pCamB = fB.pose.worldToCamera(pWorld);
+                    if (pCamB.z <= 0.05f) continue;
+                    Vec2 epiB = fB.intrinsics.project(pCamB);
+                    if (epiB.x < 6.0f || epiB.y < 6.0f ||
+                        epiB.x >= fB.intrinsics.width - 6.0f ||
+                        epiB.y >= fB.intrinsics.height - 6.0f) continue;
+
+                    // Small +/-2 px neighborhood around epipolar sample
+                    for (int dy = -2; dy <= 2; dy += 2) {
+                        for (int dx = -2; dx <= 2; dx += 2) {
+                            float cx = epiB.x + dx;
+                            float cy = epiB.y + dy;
+                            float zncc = computeZNCC7x7(
+                                fA.luma.data(), fA.intrinsics.width, fA.intrinsics.height, kp.x, kp.y,
+                                fB.luma.data(), fB.intrinsics.width, fB.intrinsics.height, cx, cy
+                            );
+                            if (zncc > bestScore) {
+                                bestScore = zncc;
+                                bestPtB = {cx, cy};
+                                found = true;
+                            }
                         }
                     }
                 }
 
-                if (bestScore > 0.82f) {
+                // Local 1-pixel refinement around best epipolar match
+                if (found) {
+                    Vec2 coarse = bestPtB;
+                    for (int dy = -2; dy <= 2; ++dy) {
+                        for (int dx = -2; dx <= 2; ++dx) {
+                            float cx = coarse.x + dx;
+                            float cy = coarse.y + dy;
+                            float zncc = computeZNCC7x7(
+                                fA.luma.data(), fA.intrinsics.width, fA.intrinsics.height, kp.x, kp.y,
+                                fB.luma.data(), fB.intrinsics.width, fB.intrinsics.height, cx, cy
+                            );
+                            if (zncc > bestScore) {
+                                bestScore = zncc;
+                                bestPtB = {cx, cy};
+                            }
+                        }
+                    }
+
                     Vec3 p3d;
                     if (triangulateMidpoint(fA.pose, fA.intrinsics, {kp.x, kp.y},
                                             fB.pose, fB.intrinsics, bestPtB, p3d)) {
-                        matches.push_back({i, j, {kp.x, kp.y}, bestPtB, p3d, true});
+                        // Initial reprojection gate: reject gross mismatches immediately
+                        Vec3 cA = fA.pose.worldToCamera(p3d);
+                        Vec3 cB = fB.pose.worldToCamera(p3d);
+                        if (cA.z > 0.08f && cB.z > 0.08f) {
+                            Vec2 pA = fA.intrinsics.project(cA);
+                            Vec2 pB = fB.intrinsics.project(cB);
+                            float eA = std::hypot(pA.x - kp.x, pA.y - kp.y);
+                            float eB = std::hypot(pB.x - bestPtB.x, pB.y - bestPtB.y);
+                            if (0.5f * (eA + eB) < 4.0f) {
+                                matches.push_back({i, j, {kp.x, kp.y}, bestPtB, p3d, true});
+                            }
+                        }
                     }
                 }
             }
@@ -256,7 +306,7 @@ PoseRefineStats refineCameraPoses(
     }
 
     stats.matchedPairs = static_cast<int>(matches.size());
-    if (matches.empty()) {
+    if (matches.size() < 12) {
         if (progressCb) progressCb(1.0f);
         return stats;
     }
@@ -280,6 +330,10 @@ PoseRefineStats refineCameraPoses(
     };
 
     stats.initialMeanReprojErrPx = computeMeanErr();
+
+    // Backup original poses so we can rollback if refinement does not cleanly improve them
+    std::vector<Pose3D> origPoses(N);
+    for (int i = 0; i < N; ++i) origPoses[i] = dataset.frames[i].pose;
 
     // 3. Alternating Gauss-Newton pose refinement (frame 0 fixed for scale/origin)
     const int iterations = 4;
@@ -305,10 +359,10 @@ PoseRefineStats refineCameraPoses(
                 Vec2 proj = intr.project(pc);
                 Vec2 err = {target.x - proj.x, target.y - proj.y};
                 float errNorm = std::hypot(err.x, err.y);
-                if (errNorm > 12.0f) continue;
+                if (errNorm > 5.0f) continue;
 
                 // Huber weight
-                float w = (errNorm > 2.0f) ? (2.0f / errNorm) : 1.0f;
+                float w = (errNorm > 1.5f) ? (1.5f / errNorm) : 1.0f;
 
                 // Numerical Jacobian of reprojection w.r.t. 6-DoF pose delta
                 float J[2][6];
@@ -369,6 +423,13 @@ PoseRefineStats refineCameraPoses(
     }
 
     stats.finalMeanReprojErrPx = computeMeanErr();
+    // Safety rollback: never commit noisy refinement over solid ARCore/turntable poses
+    if (stats.finalMeanReprojErrPx <= 0.0f ||
+        stats.finalMeanReprojErrPx > 3.5f ||
+        stats.finalMeanReprojErrPx > stats.initialMeanReprojErrPx) {
+        for (int i = 0; i < N; ++i) dataset.frames[i].pose = origPoses[i];
+        stats.finalMeanReprojErrPx = stats.initialMeanReprojErrPx;
+    }
     if (progressCb) progressCb(1.0f);
     return stats;
 }

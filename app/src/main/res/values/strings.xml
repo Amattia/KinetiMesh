@@ -20,6 +20,16 @@
     <string name="tut_2_title">Two Scanning Modes</string>
     <string name="tut_2_desc">Use Turntable Mode with the printable A4 mat for maximum precision on small parts, or Free AR Mode to walk around larger objects.</string>
 
+    <string name="tut_ar_levels_title">Free AR: 3 Height Passes (36 Shots)</string>
+    <string name="tut_ar_levels_desc">Walk 360° around the object at 3 different camera heights while keeping it centered:</string>
+    <string name="ar_level_low_title">1. Low shots (outer ring)</string>
+    <string name="ar_level_low_desc">Lower your device to object height (0°–18°) and walk around.</string>
+    <string name="ar_level_mid_title">2. Center shots (middle ring)</string>
+    <string name="ar_level_mid_desc">Hold at mid height angled ~30° toward the object center.</string>
+    <string name="ar_level_high_title">3. Top shots (inner ring)</string>
+    <string name="ar_level_high_desc">Raise the device almost perpendicular above the object (&gt;42°).</string>
+    <string name="ar_dome_colors_hint">Cyan = you are here • Green = captured • Yellow = next angle</string>
+
     <string name="tut_3_title">Tips for Best Quality</string>
     <string name="tut_3_desc">Place the object on a well-lit surface with even lighting. Avoid shiny or transparent materials and move smoothly while the sharpness indicator is green.</string>
 
@@ -62,12 +72,32 @@
     <string name="ar_go_back">Go back</string>
     <string name="ar_sharp_ok">Sharpness OK (%1$d)</string>
     <string name="ar_sharp_blur">Move slower (%1$d)</string>
-    <string name="ar_radius_cm">Object radius: %1$d cm</string>
+    <string name="ar_radius_cm">Object size: %1$d cm</string>
     <string name="ar_lock_center">Lock Object at Center</string>
     <string name="ar_status_init">Move device slowly to initialize ARCore...</string>
     <string name="ar_status_aim">Frame the object and tap Lock Object at Center</string>
     <string name="ar_status_min">Walk around the object (%1$d/8 min)</string>
     <string name="ar_status_good">Great! Keep covering missing angles</string>
+    <string name="ar_plane_ready">Surface plane detected ✓</string>
+    <string name="ar_surface_point">Surface locked (move slightly for plane)</string>
+    <string name="ar_aim_reticle">Aim the reticle at the object base</string>
+    <string name="ar_recenter_hint">Bring the object back into the center ring</string>
+    <string name="ar_guide_right">Walk right → (%1$s: %2$d/12)</string>
+    <string name="ar_guide_left">← Walk left (%1$s: %2$d/12)</string>
+    <string name="ar_guide_up">↑ Raise device for the upper ring</string>
+    <string name="ar_guide_down">↓ Lower device for the lower ring</string>
+    <string name="ar_guide_to_low">↓ Lower view to object level (Low shots)</string>
+    <string name="ar_guide_to_mid_up">↑ Raise to mid height angled at center (Center shots)</string>
+    <string name="ar_guide_to_mid_down">↓ Lower slightly to mid height (Center shots)</string>
+    <string name="ar_guide_to_high">↑ Raise above object, perpendicular (Top shots)</string>
+    <string name="ar_guide_got_it">Got it</string>
+    <string name="ar_guide_back">Step slightly back from the object</string>
+    <string name="ar_guide_complete">✓ 360° scan complete! Tap Build 3D</string>
+    <string name="ar_guide_ready">Great coverage (%1$d/36) — tap Build 3D or continue</string>
+    <string name="ar_ring_low">Low</string>
+    <string name="ar_ring_mid">Center</string>
+    <string name="ar_ring_high">Top</string>
+    <string name="ar_dome_legend">Outer: low • Mid • Inner: top</string>
 
     <!-- Turntable Scan -->
     <string name="tt_mat_ok">Mat OK • %1$d°</string>
