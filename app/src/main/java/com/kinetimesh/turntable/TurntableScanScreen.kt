@@ -140,8 +140,11 @@ fun TurntableScanScreen(
                         val h = imageProxy.height
                         if (fx == 0f) {
                             val cal = calibratedIntr.get()
-                            if (cal != null) {
-                                fx = cal[0]; fy = cal[1]; cx = cal[2]; cy = cal[3]
+                            if (cal != null && cal.size >= 6 && cal[4] > 0f && cal[5] > 0f) {
+                                val sx = w.toFloat() / cal[4]
+                                val sy = h.toFloat() / cal[5]
+                                fx = cal[0] * sx; fy = cal[1] * sy
+                                cx = cal[2] * sx; cy = cal[3] * sy
                             } else {
                                 val f = 0.86f * max(w, h)
                                 fx = f; fy = f
@@ -229,10 +232,12 @@ fun TurntableScanScreen(
                         val cal = c2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
                         val activeArray = c2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                         if (cal != null && cal.size >= 4 && cal[0] > 10f && activeArray != null && activeArray.width() > 0) {
-                            val scaleX = 1280f / activeArray.width().toFloat()
-                            val scaleY = 720f / activeArray.height().toFloat()
                             calibratedIntr.set(
-                                floatArrayOf(cal[0] * scaleX, cal[1] * scaleY, cal[2] * scaleX, cal[3] * scaleY)
+                                floatArrayOf(
+                                    cal[0], cal[1], cal[2], cal[3],
+                                    activeArray.width().toFloat(),
+                                    activeArray.height().toFloat()
+                                )
                             )
                         }
                     }
@@ -377,6 +382,21 @@ fun TurntableScanScreen(
                 )
                 Spacer(Modifier.height(8.dp))
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.ar_radius_cm, (objectRadiusM * 100).toInt()),
+                        color = Color(0xFFB0BEC5),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Slider(
+                        value = objectRadiusM,
+                        onValueChange = { objectRadiusM = it },
+                        valueRange = 0.07f..0.18f,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -418,6 +438,10 @@ fun TurntableScanScreen(
 
                     Button(
                         onClick = {
+                            writer.updateObjectBounds(
+                                center = floatArrayOf(0f, objectRadiusM * 0.65f, 0f),
+                                radius = objectRadiusM
+                            )
                             writer.finalizeMetadata()
                             onFinishCapture(capturedCount, 0.002f, qualityMode)
                         },

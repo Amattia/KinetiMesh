@@ -413,6 +413,25 @@ TriangleMesh fuseAndExtractMesh(
     }
 
     // 2. Marching Cubes extraction with edge-vertex deduplication
+    return extractMarchingCubesFromField(
+        tsdf, &weights, D, origin, voxelSize,
+        [&](float p) {
+            if (progressCb) progressCb(0.65f + 0.35f * p);
+        }
+    );
+}
+
+TriangleMesh extractMarchingCubesFromField(
+    const std::vector<float>& field,
+    const std::vector<float>* weights,
+    int D,
+    const Vec3& origin,
+    float voxelSize,
+    const std::function<void(float)>& progressCb
+) {
+    TriangleMesh mesh;
+    if (D < 4 || field.size() != static_cast<size_t>(D) * D * D) return mesh;
+
     std::unordered_map<uint64_t, uint32_t> edgeVertexCache;
     edgeVertexCache.reserve(65536);
 
@@ -430,7 +449,6 @@ TriangleMesh fuseAndExtractMesh(
         int by = cy + kCornerOffsets[cB][1];
         int bz = cz + kCornerOffsets[cB][2];
 
-        // Canonical key: smaller corner + axis (0=X, 1=Y, 2=Z)
         int kx = std::min(ax, bx);
         int ky = std::min(ay, by);
         int kz = std::min(az, bz);
@@ -476,11 +494,11 @@ TriangleMesh fuseAndExtractMesh(
                         y + kCornerOffsets[c][1],
                         z + kCornerOffsets[c][2]
                     );
-                    if (weights[idx] < 0.25f) {
+                    if (weights && (*weights)[idx] < 0.25f) {
                         allObserved = false;
                         break;
                     }
-                    val[c] = tsdf[idx];
+                    val[c] = field[idx];
                     if (val[c] < 0.0f) cubeIndex |= (1 << c);
                 }
 
@@ -505,7 +523,7 @@ TriangleMesh fuseAndExtractMesh(
             }
         }
         if (progressCb && (z % 8 == 0)) {
-            progressCb(0.65f + 0.35f * (z + 1) / static_cast<float>(D - 1));
+            progressCb((z + 1) / static_cast<float>(D - 1));
         }
     }
 

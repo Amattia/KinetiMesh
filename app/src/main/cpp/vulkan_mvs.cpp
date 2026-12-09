@@ -40,6 +40,7 @@ struct alignas(16) GpuParams {
     float refR0[4];
     float refR1[4];
     float refR2[4];
+    float priorInfo[4];
     GpuSrcViewParam srcViews[5];
 };
 
@@ -58,7 +59,7 @@ struct VulkanMvsRunner::Impl {
     VkDescriptorSet descSet = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
 
-    VkBuf refBuf, srcBuf, paramBuf, outDepthBuf, outConfBuf;
+    VkBuf refBuf, srcBuf, paramBuf, outDepthBuf, outConfBuf, priorBuf;
 
     uint32_t findMemType(uint32_t typeBits, VkMemoryPropertyFlags props) {
         VkPhysicalDeviceMemoryProperties mp;
@@ -209,8 +210,8 @@ bool VulkanMvsRunner::init() {
     cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     vkCreateCommandPool(im->device, &cpci, nullptr, &im->cmdPool);
 
-    VkDescriptorSetLayoutBinding bindings[5] = {};
-    for (uint32_t i = 0; i < 5; ++i) {
+    VkDescriptorSetLayoutBinding bindings[6] = {};
+    for (uint32_t i = 0; i < 6; ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[i].descriptorCount = 1;
@@ -218,7 +219,7 @@ bool VulkanMvsRunner::init() {
     }
     VkDescriptorSetLayoutCreateInfo dslci{};
     dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 5;
+    dslci.bindingCount = 6;
     dslci.pBindings = bindings;
     vkCreateDescriptorSetLayout(im->device, &dslci, nullptr, &im->descLayout);
 
@@ -253,7 +254,7 @@ bool VulkanMvsRunner::init() {
 
     VkDescriptorPoolSize dps{};
     dps.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    dps.descriptorCount = 5;
+    dps.descriptorCount = 6;
     VkDescriptorPoolCreateInfo dpci{};
     dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     dpci.maxSets = 1;
@@ -285,6 +286,7 @@ void VulkanMvsRunner::shutdown() {
         impl_->destroyBuffer(impl_->paramBuf);
         impl_->destroyBuffer(impl_->outDepthBuf);
         impl_->destroyBuffer(impl_->outConfBuf);
+        impl_->destroyBuffer(impl_->priorBuf);
         if (impl_->fence) vkDestroyFence(impl_->device, impl_->fence, nullptr);
         if (impl_->descPool) vkDestroyDescriptorPool(impl_->device, impl_->descPool, nullptr);
         if (impl_->pipeline) vkDestroyPipeline(impl_->device, impl_->pipeline, nullptr);
@@ -304,6 +306,7 @@ void VulkanMvsRunner::shutdown() {
 bool VulkanMvsRunner::computeDepthMap(
     int refW, int refH,
     const uint8_t* refLuma,
+    const float* priorDepthMeters,
     const Intrinsics& refIntr,
     const Pose3D& refPose,
     const Vec3& objectCenter,
@@ -350,6 +353,7 @@ bool VulkanMvsRunner::computeDepthMap(
     params.refR0[0] = refPose.R_cw.m[0]; params.refR0[1] = refPose.R_cw.m[1]; params.refR0[2] = refPose.R_cw.m[2];
     params.refR1[0] = refPose.R_cw.m[3]; params.refR1[1] = refPose.R_cw.m[4]; params.refR1[2] = refPose.R_cw.m[5];
     params.refR2[0] = refPose.R_cw.m[6]; params.refR2[1] = refPose.R_cw.m[7]; params.refR2[2] = refPose.R_cw.m[8];
+    params.priorInfo[0] = (priorDepthMeters != nullptr) ? 1.0f : 0.0f;
 
     for (size_t i = 0; i < srcViews.size(); ++i) {
         const auto& sv = srcViews[i];
@@ -378,15 +382,23 @@ bool VulkanMvsRunner::computeDepthMap(
     if (!impl_->ensureBuffer(impl_->outDepthBuf, outBytes)) return false;
     if (!impl_->ensureBuffer(impl_->outConfBuf, outBytes)) return false;
 
-    VkDescriptorBufferInfo dbis[5] = {
+    if (priorDepthMeters != nullptr) {
+        if (!impl_->upload(impl_->priorBuf, priorDepthMeters, outBytes)) return false;
+    } else {
+        float dummy = 0.0f;
+        if (!impl_->upload(impl_->priorBuf, &dummy, sizeof(float))) return false;
+    }
+
+    VkDescriptorBufferInfo dbis[6] = {
         {impl_->refBuf.buffer, 0, impl_->refBuf.size},
         {impl_->srcBuf.buffer, 0, impl_->srcBuf.size},
         {impl_->paramBuf.buffer, 0, sizeof(GpuParams)},
         {impl_->outDepthBuf.buffer, 0, outBytes},
-        {impl_->outConfBuf.buffer, 0, outBytes}
+        {impl_->outConfBuf.buffer, 0, outBytes},
+        {impl_->priorBuf.buffer, 0, impl_->priorBuf.size}
     };
-    VkWriteDescriptorSet writes[5] = {};
-    for (uint32_t i = 0; i < 5; ++i) {
+    VkWriteDescriptorSet writes[6] = {};
+    for (uint32_t i = 0; i < 6; ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = impl_->descSet;
         writes[i].dstBinding = i;
@@ -394,7 +406,7 @@ bool VulkanMvsRunner::computeDepthMap(
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         writes[i].pBufferInfo = &dbis[i];
     }
-    vkUpdateDescriptorSets(impl_->device, 5, writes, 0, nullptr);
+    vkUpdateDescriptorSets(impl_->device, 6, writes, 0, nullptr);
 
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkCommandBufferAllocateInfo cbai{};

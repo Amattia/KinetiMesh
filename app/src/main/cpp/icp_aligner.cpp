@@ -1,4 +1,5 @@
 #include "icp_aligner.h"
+#include "tsdf_mesher.h"
 #include <cmath>
 #include <vector>
 #include <algorithm>
@@ -227,18 +228,106 @@ PrintPrepReport mergeTwoStlWithIcp(
         meshA.faces.push_back({f[0] + vOffset, f[1] + vOffset, f[2] + vOffset});
     }
 
-    // Re-center XY and put base at Z = 0
+    // Rasterize union of meshA + aligned meshB into a 96^3 voxel grid, flood-fill exterior air,
+    // and extract a single watertight manifold outer shell via Marching Cubes (no overlapping shells).
     BoundingBox bb;
     for (const auto& v : meshA.vertices) bb.expand(v);
-    Vec3 center = bb.center();
-    for (auto& v : meshA.vertices) {
-        v.x -= center.x;
-        v.y -= center.y;
-        v.z -= bb.min.z;
+    Vec3 sz = bb.size();
+    float maxSpan = std::max({sz.x, sz.y, sz.z, 10.0f}) * 1.15f;
+    const int D = 96;
+    float voxelSize = maxSpan / static_cast<float>(D - 4);
+    Vec3 c0 = bb.center();
+    Vec3 origin{c0.x - 0.5f * D * voxelSize, c0.y - 0.5f * D * voxelSize, c0.z - 0.5f * D * voxelSize};
+
+    const size_t total = static_cast<size_t>(D) * D * D;
+    // 0 = unknown, 1 = surface barrier, 2 = exterior air
+    std::vector<uint8_t> occ(total, 0);
+
+    auto markPoint = [&](const Vec3& p) {
+        int gx = static_cast<int>(std::floor((p.x - origin.x) / voxelSize));
+        int gy = static_cast<int>(std::floor((p.y - origin.y) / voxelSize));
+        int gz = static_cast<int>(std::floor((p.z - origin.z) / voxelSize));
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    int nx = gx + dx, ny = gy + dy, nz = gz + dz;
+                    if (nx > 0 && ny > 0 && nz > 0 && nx < D - 1 && ny < D - 1 && nz < D - 1) {
+                        occ[(static_cast<size_t>(nz) * D + ny) * D + nx] = 1;
+                    }
+                }
+            }
+        }
+    };
+
+    for (const auto& f : meshA.faces) {
+        const Vec3& v0 = meshA.vertices[f[0]];
+        const Vec3& v1 = meshA.vertices[f[1]];
+        const Vec3& v2 = meshA.vertices[f[2]];
+        markPoint(v0); markPoint(v1); markPoint(v2);
+        markPoint((v0 + v1) * 0.5f); markPoint((v1 + v2) * 0.5f); markPoint((v2 + v0) * 0.5f);
+        markPoint((v0 + v1 + v2) / 3.0f);
     }
 
-    inspectMeshTopology(meshA, rep);
-    if (!writeBinaryStl(meshA, outputStlPath)) {
+    // Flood-fill exterior air from (0,0,0)
+    std::vector<int> stack;
+    stack.reserve(65536);
+    occ[0] = 2;
+    stack.push_back(0);
+    while (!stack.empty()) {
+        int idx = stack.back();
+        stack.pop_back();
+        int x = idx % D;
+        int y = (idx / D) % D;
+        int z = idx / (D * D);
+        const int d6[6][3] = {{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+        for (int k = 0; k < 6; ++k) {
+            int nx = x + d6[k][0], ny = y + d6[k][1], nz = z + d6[k][2];
+            if (nx < 0 || ny < 0 || nz < 0 || nx >= D || ny >= D || nz >= D) continue;
+            size_t nIdx = (static_cast<size_t>(nz) * D + ny) * D + nx;
+            if (occ[nIdx] == 0) {
+                occ[nIdx] = 2;
+                stack.push_back(static_cast<int>(nIdx));
+            }
+        }
+    }
+
+    // Build signed field (-1 inside, +1 outside) and smooth 1 pass for clean Marching Cubes
+    std::vector<float> fieldA(total, -1.0f);
+    for (size_t i = 0; i < total; ++i) {
+        if (occ[i] == 2) fieldA[i] = 1.0f;
+    }
+    std::vector<float> fieldB = fieldA;
+    for (int z = 1; z < D - 1; ++z) {
+        for (int y = 1; y < D - 1; ++y) {
+            for (int x = 1; x < D - 1; ++x) {
+                size_t i = (static_cast<size_t>(z) * D + y) * D + x;
+                float sum = fieldA[i] * 2.0f +
+                    fieldA[i - 1] + fieldA[i + 1] +
+                    fieldA[i - D] + fieldA[i + D] +
+                    fieldA[i - D * D] + fieldA[i + D * D];
+                fieldB[i] = sum / 8.0f;
+            }
+        }
+    }
+
+    TriangleMesh remeshed = extractMarchingCubesFromField(fieldB, nullptr, D, origin, voxelSize);
+    if (remeshed.faces.empty()) {
+        remeshed.vertices.swap(meshA.vertices);
+        remeshed.faces.swap(meshA.faces);
+    }
+
+    // Re-center XY and put base at Z = 0
+    BoundingBox bbOut;
+    for (const auto& v : remeshed.vertices) bbOut.expand(v);
+    Vec3 center = bbOut.center();
+    for (auto& v : remeshed.vertices) {
+        v.x -= center.x;
+        v.y -= center.y;
+        v.z -= bbOut.min.z;
+    }
+
+    inspectMeshTopology(remeshed, rep);
+    if (!writeBinaryStl(remeshed, outputStlPath)) {
         rep.triangleCount = 0;
     }
     return rep;

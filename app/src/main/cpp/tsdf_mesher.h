@@ -23,4 +23,17 @@ TriangleMesh fuseAndExtractMesh(
     const std::function<void(float)>& progressCb = nullptr
 );
 
+/**
+ * Extracts a triangle mesh at the zero-crossing of a 3D scalar field
+ * (negative inside, positive outside) using Marching Cubes.
+ */
+TriangleMesh extractMarchingCubesFromField(
+    const std::vector<float>& field,
+    const std::vector<float>* weights,
+    int gridDim,
+    const Vec3& origin,
+    float voxelSize,
+    const std::function<void(float)>& progressCb = nullptr
+);
+
 } // namespace s3d

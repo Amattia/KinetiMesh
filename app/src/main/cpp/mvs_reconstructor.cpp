@@ -236,7 +236,21 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
             int planes = std::max(16, config.numDepthPlanes);
 
             bool gpuDone = false;
-            if (vulkanReady && !hasPriorDepth && srcViews.size() <= 5) {
+            if (vulkanReady && srcViews.size() <= 5) {
+                std::vector<float> priorMeters;
+                const float* priorPtr = nullptr;
+                if (hasPriorDepth) {
+                    priorMeters.assign(static_cast<size_t>(w) * h, 0.0f);
+                    for (int py = 0; py < h; ++py) {
+                        int dy = (py * refFrame.depthHeight) / h;
+                        for (int px = 0; px < w; ++px) {
+                            int dx = (px * refFrame.depthWidth) / w;
+                            priorMeters[py * w + px] = refFrame.depthMm[dy * refFrame.depthWidth + dx] * 0.001f;
+                        }
+                    }
+                    priorPtr = priorMeters.data();
+                }
+
                 std::vector<VulkanSrcView> vkSrcs;
                 vkSrcs.reserve(srcViews.size());
                 for (const auto& sv : srcViews) {
@@ -250,7 +264,7 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
                     vkSrcs.push_back(vs);
                 }
                 gpuDone = vulkanRunner.computeDepthMap(
-                    w, h, refDown.data(), refIntr, refFrame.pose,
+                    w, h, refDown.data(), priorPtr, refIntr, refFrame.pose,
                     dataset.objectCenter, dataset.objectRadius,
                     dMinGlobal, dMaxGlobal, planes, patchR, config.minZncc,
                     vkSrcs, dm.depthMeters, dm.confidence

@@ -11,18 +11,17 @@ import java.util.Locale
 
 class ScanDatasetWriter(
     private val scanDir: File,
-    private val objectCenter: FloatArray,
-    private val objectRadius: Float,
+    private var objectCenter: FloatArray,
+    private var objectRadius: Float,
     private val basePlaneY: Float
 ) {
     private val metaLines = mutableListOf<String>()
     var frameCount: Int = 0
         private set
 
-    init {
-        metaLines += String.format(Locale.US, "object_center %.6f %.6f %.6f", objectCenter[0], objectCenter[1], objectCenter[2])
-        metaLines += String.format(Locale.US, "object_radius %.6f", objectRadius)
-        metaLines += String.format(Locale.US, "base_plane_y %.6f", basePlaneY)
+    fun updateObjectBounds(center: FloatArray, radius: Float) {
+        objectCenter = center
+        objectRadius = radius
     }
 
     /**
@@ -175,6 +174,11 @@ class ScanDatasetWriter(
     }
 
     fun finalizeMetadata() {
-        File(scanDir, "scan_meta.txt").writeText(metaLines.joinToString("\n"))
+        val header = listOf(
+            String.format(Locale.US, "object_center %.6f %.6f %.6f", objectCenter[0], objectCenter[1], objectCenter[2]),
+            String.format(Locale.US, "object_radius %.6f", objectRadius),
+            String.format(Locale.US, "base_plane_y %.6f", basePlaneY)
+        )
+        File(scanDir, "scan_meta.txt").writeText((header + metaLines).joinToString("\n"))
     }
 }

@@ -31,6 +31,7 @@ layout(std430, binding = 2) readonly buffer ParamsBuf {
     vec4 refR0;
     vec4 refR1;
     vec4 refR2;
+    vec4 priorInfo;      // x = hasPrior (1.0 or 0.0)
     SrcViewParam srcViews[5];
 };
 
@@ -40,6 +41,10 @@ layout(std430, binding = 3) writeonly buffer OutDepthBuf {
 
 layout(std430, binding = 4) writeonly buffer OutConfBuf {
     float outConf[];
+};
+
+layout(std430, binding = 5) readonly buffer PriorDepthBuf {
+    float priorDepth[];
 };
 
 float readByte(uint packedVal, uint byteIdx) {
@@ -181,6 +186,18 @@ void main() {
     float dMin = depthBounds.x;
     float dMax = depthBounds.y;
     float minZncc = depthBounds.z;
+
+    if (priorInfo.x > 0.5) {
+        float pM = priorDepth[outIdx];
+        if (pM > 0.08 && pM < 3.0) {
+            dMin = max(dMin, pM - 0.08);
+            dMax = min(dMax, pM + 0.08);
+            if (dMax <= dMin + 0.02) {
+                dMin = max(0.08, pM - 0.05);
+                dMax = pM + 0.05;
+            }
+        }
+    }
 
     float bestScore = -1.0;
     int bestIdx = -1;

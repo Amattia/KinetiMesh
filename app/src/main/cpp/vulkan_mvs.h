@@ -29,6 +29,7 @@ public:
     bool computeDepthMap(
         int refW, int refH,
         const uint8_t* refLuma,
+        const float* priorDepthMeters,
         const Intrinsics& refIntr,
         const Pose3D& refPose,
         const Vec3& objectCenter,

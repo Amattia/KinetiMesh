@@ -94,8 +94,17 @@ class ReconstructionService : Service() {
                 )
 
                 val report = ReconstructionReport.fromJson(reportJson)
+                val scanFolder = File(scanDir)
                 val repo = ScanRepository(filesDir)
-                repo.saveScanInfo(File(scanDir), scanName, frameCount, report)
+                repo.saveScanInfo(scanFolder, scanName, frameCount, report)
+
+                if (report.success) {
+                    // Free temporary raw frames & depth maps (~20-40 MB) once STL is verified
+                    scanFolder.listFiles { f ->
+                        (f.name.startsWith("frame_") && f.name.endsWith(".gray")) ||
+                            (f.name.startsWith("depth_") && f.name.endsWith(".u16"))
+                    }?.forEach { it.delete() }
+                }
 
                 _state.value = ReconstructionUiState(
                     isRunning = false,
