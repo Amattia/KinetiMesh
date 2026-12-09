@@ -28,5 +28,8 @@
   .\gradlew.bat assembleDebug testDebugUnitTest
   ```
 
-## Optional BLE Motorized Turntable (ESP32)
-Flash [firmware/esp32_turntable/esp32_turntable.ino](firmware/esp32_turntable/esp32_turntable.ino) to an ESP32 connected to a stepper driver (e.g. ULN2003 + 28BYJ-48 or A4988/TMC2209). KinetiMesh connects over Nordic UART BLE (`6E400001-B5A3-F393-E0A9-E50E24DCCA9E`) and sends `STEP 10\n` after each captured sector.
+## Optional BLE Motorized Turntable (ESP32 or Raspberry Pi 3 B+)
+- **ESP32:** Flash [firmware/esp32_turntable/esp32_turntable.ino](firmware/esp32_turntable/esp32_turntable.ino) to an ESP32 connected to a stepper driver.
+- **Raspberry Pi 3 Model B+:** Install [firmware/rpi_turntable/requirements.txt](firmware/rpi_turntable/requirements.txt) (`pip3 install -r requirements.txt`) and run `sudo python3 firmware/rpi_turntable/turntable_ble.py` with a 28BYJ-48 + ULN2003 wired to `GPIO 17, 27, 22, 23`.
+
+KinetiMesh connects over Nordic UART BLE (`6E400001-B5A3-F393-E0A9-E50E24DCCA9E`) and sends `STEP 10\n` after each captured sector.
