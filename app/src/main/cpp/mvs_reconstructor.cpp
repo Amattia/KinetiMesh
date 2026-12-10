@@ -121,9 +121,9 @@ float computePatchZNCC(
         denR += dr * dr;
         denS += ds * ds;
     }
-    // Require real texture variance (std_dev >= ~2.8 gray levels) so subtle cardboard/matte
+    // Require real texture variance (std_dev >= ~2.1 gray levels) so subtle cardboard/matte
     // textures match while flat walls/shadows are still rejected (cross-view geo check filters outliers)
-    float minVar = static_cast<float>(count) * 8.0f;
+    float minVar = static_cast<float>(count) * 4.5f;
     if (denR < minVar || denS < minVar) return -1.0f;
     return num / std::sqrt(denR * denS);
 }
@@ -520,11 +520,22 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
         std::vector<float> curD(static_cast<size_t>(w) * h, 0.0f);
         std::vector<float> curW(static_cast<size_t>(w) * h, 0.0f);
         std::vector<uint8_t> isAnchor(static_cast<size_t>(w) * h, 0);
-        for (int y = 0; y < h; ++y) {
-            for (int x = 0; x < w; ++x) {
+        for (int y = 1; y < h - 1; ++y) {
+            for (int x = 1; x < w - 1; ++x) {
                 size_t idx = static_cast<size_t>(y) * w + x;
                 float d = dm.depthMeters[idx];
                 if (d > 0.05f) {
+                    // Reject silhouette/mixed-depth edge anchors where 7x7 ZNCC straddles foreground & background
+                    int agree = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        float dn = dm.depthMeters[static_cast<size_t>(y + dy8[k]) * w + (x + dx8[k])];
+                        if (dn > 0.05f && std::abs(dn - d) < 0.025f) ++agree;
+                    }
+                    if (agree < 2) {
+                        dm.depthMeters[idx] = 0.0f;
+                        dm.confidence[idx] = 0.0f;
+                        continue;
+                    }
                     Vec3 pw = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x), static_cast<float>(y), d));
                     if ((pw - dataset.objectCenter).norm2() <= maxSeedR2) {
                         curD[idx] = d;
@@ -537,12 +548,12 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
 
         std::vector<float> nxtD = curD;
         std::vector<float> nxtW = curW;
-        const int passes = std::clamp(w / 6, 16, 44);
+        const int passes = std::clamp(w / 4, 24, 64);
         for (int p = 0; p < passes; ++p) {
             for (int y = 1; y < h - 1; ++y) {
                 for (int x = 1; x < w - 1; ++x) {
                     size_t idx = static_cast<size_t>(y) * w + x;
-                    if (isAnchor[idx] || grad[idx] > 14.0f) continue;
+                    if (isAnchor[idx] || grad[idx] > 16.0f) continue;
 
                     float ic = img[idx];
                     float sumD = (curW[idx] > 0.0f) ? curD[idx] * curW[idx] * 0.5f : 0.0f;
@@ -554,8 +565,8 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
                         size_t ni = static_cast<size_t>(y + dy8[k]) * w + (x + dx8[k]);
                         if (curW[ni] <= 0.02f) continue;
                         float di = std::abs(ic - img[ni]);
-                        if (di > 10.0f) continue;
-                        float cw = std::exp(-(di * di) / (2.0f * 4.5f * 4.5f)) * spW[k] * curW[ni];
+                        if (di > 12.0f) continue;
+                        float cw = std::exp(-(di * di) / (2.0f * 5.0f * 5.0f)) * spW[k] * curW[ni];
                         sumD += curD[ni] * cw;
                         sumW += cw;
                         maxNbW = std::max(maxNbW, curW[ni]);
@@ -563,7 +574,7 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
                     }
                     if (sumW > 0.05f && (curW[idx] > 0.0f || validNb >= 2)) {
                         nxtD[idx] = sumD / sumW;
-                        nxtW[idx] = std::max(curW[idx], maxNbW * 0.92f);
+                        nxtW[idx] = std::max(curW[idx], maxNbW * 0.96f);
                     }
                 }
             }
@@ -571,12 +582,18 @@ std::vector<DepthMap> reconstructMvsDepthMaps(
             curW.swap(nxtW);
         }
 
-        for (size_t idx = 0; idx < dm.depthMeters.size(); ++idx) {
-            if (isAnchor[idx]) {
-                dm.confidence[idx] = std::max(0.55f, dm.confidence[idx]);
-            } else if (curW[idx] >= 0.08f && curD[idx] > 0.05f) {
-                dm.depthMeters[idx] = curD[idx];
-                dm.confidence[idx] = 0.15f + 0.30f * curW[idx];
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                size_t idx = static_cast<size_t>(y) * w + x;
+                if (isAnchor[idx]) {
+                    dm.confidence[idx] = std::max(0.55f, dm.confidence[idx]);
+                } else if (curW[idx] >= 0.12f && curD[idx] > 0.05f) {
+                    Vec3 pw = fr.pose.cameraToWorld(intr.unproject(static_cast<float>(x), static_cast<float>(y), curD[idx]));
+                    if ((pw - dataset.objectCenter).norm2() <= maxSeedR2) {
+                        dm.depthMeters[idx] = curD[idx];
+                        dm.confidence[idx] = 0.15f + 0.30f * curW[idx];
+                    }
+                }
             }
         }
     }

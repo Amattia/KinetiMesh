@@ -498,7 +498,7 @@ TriangleMesh fuseAndExtractMesh(
     // 1. Extract oriented 3D surface points from cross-view verified MVS depth maps
     std::vector<OrientedPoint> pts;
     pts.reserve(65536);
-    const float maxRadius = dataset.objectRadius * 1.28f;
+    const float maxRadius = dataset.objectRadius * 1.15f;
     const float maxRadius2 = maxRadius * maxRadius;
 
     for (int fIdx = 0; fIdx < N; ++fIdx) {
@@ -542,7 +542,8 @@ TriangleMesh fuseAndExtractMesh(
                         normal = (crossN * 0.75f + viewDir * 0.25f).normalized();
                     }
                 }
-                float w = std::max(0.3f, dm.confidence[y * dm.width + x]);
+                float c = dm.confidence[y * dm.width + x];
+                float w = (c >= 0.50f) ? c : std::max(0.08f, c * 0.25f);
                 pts.push_back({pw, normal, w});
             }
         }
@@ -583,11 +584,11 @@ TriangleMesh fuseAndExtractMesh(
         }
     }
 
-    // 1b. Fast voxel-grid Statistical Outlier Removal (SOR) + normal-consistency filter
-    // Removes isolated stray 3D points & opposing-normal noise before Poisson reconstruction
-    const float span = dataset.objectRadius * 2.6f;
+    // 1b. Fast voxel-grid Statistical Outlier Removal (SOR) + normal-consistency + dominant cluster filter
+    // Removes isolated stray 3D points, thin stand/stool legs & opposing-normal noise before Poisson
+    const float span = dataset.objectRadius * 2.4f;
     const Vec3 origin = medCenter - Vec3{span * 0.5f, span * 0.5f, span * 0.5f};
-    const int coarseD = 32;
+    const int coarseD = 48;
     const float coarseVox = span / static_cast<float>(coarseD);
     {
         const size_t cTot = static_cast<size_t>(coarseD) * coarseD * coarseD;
@@ -603,7 +604,8 @@ TriangleMesh fuseAndExtractMesh(
         }
         std::vector<OrientedPoint> filteredPts;
         filteredPts.reserve(pts.size());
-        const int minNeighbors = std::max(4, static_cast<int>(pts.size() / 900));
+        const int minNeighbors = std::clamp(static_cast<int>(pts.size() / 3500), 5, 180);
+        std::vector<uint8_t> occ(cTot, 0);
         for (const auto& op : pts) {
             int cx = std::clamp(static_cast<int>((op.p.x - origin.x) / coarseVox), 0, coarseD - 1);
             int cy = std::clamp(static_cast<int>((op.p.y - origin.y) / coarseVox), 0, coarseD - 1);
@@ -627,10 +629,77 @@ TriangleMesh fuseAndExtractMesh(
             }
             if (nbCnt < minNeighbors) continue;
             Vec3 avgN = nbNorm.normalized();
-            if (avgN.norm2() > 0.5f && op.n.dot(avgN) < 0.35f) continue;
+            if (avgN.norm2() > 0.5f && op.n.dot(avgN) < 0.55f) continue;
             filteredPts.push_back(op);
+            occ[(static_cast<size_t>(cz) * coarseD + cy) * coarseD + cx] = 1;
         }
+        // Sever thin 1-voxel bridges (e.g. wire stand legs) before keeping dominant cluster
         if (filteredPts.size() >= 60) {
+            std::vector<uint8_t> coreOcc(cTot, 0);
+            for (int z = 1; z < coarseD - 1; ++z) {
+                for (int y = 1; y < coarseD - 1; ++y) {
+                    for (int x = 1; x < coarseD - 1; ++x) {
+                        size_t ci = (static_cast<size_t>(z) * coarseD + y) * coarseD + x;
+                        if (!occ[ci]) continue;
+                        int nb6 = occ[ci - 1] + occ[ci + 1] +
+                                  occ[ci - coarseD] + occ[ci + coarseD] +
+                                  occ[ci - coarseD * coarseD] + occ[ci + coarseD * coarseD];
+                        if (nb6 >= 2) coreOcc[ci] = 1;
+                    }
+                }
+            }
+            std::vector<int> compId(cTot, -1);
+            int bestComp = -1;
+            int bestScore = -1;
+            std::vector<int> queue;
+            for (size_t i = 0; i < cTot; ++i) {
+                if (!coreOcc[i] || compId[i] >= 0) continue;
+                int cid = static_cast<int>(i);
+                queue.clear();
+                queue.push_back(static_cast<int>(i));
+                compId[i] = cid;
+                int score = 0;
+                for (size_t head = 0; head < queue.size(); ++head) {
+                    int cur = queue[head];
+                    score += cCount[cur];
+                    int x0 = cur % coarseD;
+                    int y0 = (cur / coarseD) % coarseD;
+                    int z0 = cur / (coarseD * coarseD);
+                    for (int dz = -1; dz <= 1; ++dz) {
+                        int nz = z0 + dz;
+                        if (nz < 0 || nz >= coarseD) continue;
+                        for (int dy = -1; dy <= 1; ++dy) {
+                            int ny = y0 + dy;
+                            if (ny < 0 || ny >= coarseD) continue;
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                int nx = x0 + dx;
+                                if (nx < 0 || nx >= coarseD) continue;
+                                size_t ni = (static_cast<size_t>(nz) * coarseD + ny) * coarseD + nx;
+                                if (coreOcc[ni] && compId[ni] < 0) {
+                                    compId[ni] = cid;
+                                    queue.push_back(static_cast<int>(ni));
+                                }
+                            }
+                        }
+                    }
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestComp = cid;
+                }
+            }
+            if (bestComp >= 0) {
+                std::vector<OrientedPoint> clusterPts;
+                clusterPts.reserve(filteredPts.size());
+                for (const auto& op : filteredPts) {
+                    int cx = std::clamp(static_cast<int>((op.p.x - origin.x) / coarseVox), 0, coarseD - 1);
+                    int cy = std::clamp(static_cast<int>((op.p.y - origin.y) / coarseVox), 0, coarseD - 1);
+                    int cz = std::clamp(static_cast<int>((op.p.z - origin.z) / coarseVox), 0, coarseD - 1);
+                    size_t ci = (static_cast<size_t>(cz) * coarseD + cy) * coarseD + cx;
+                    if (compId[ci] == bestComp) clusterPts.push_back(op);
+                }
+                if (clusterPts.size() >= 60) filteredPts.swap(clusterPts);
+            }
             pts.swap(filteredPts);
         }
     }
@@ -708,10 +777,11 @@ TriangleMesh fuseAndExtractMesh(
         }
     }
 
-    // Strongly equalize sampling density so high-texture edges/logos don't overpower sparser faces
+    // Confidence-damped normalization: well-supported surface voxels get unit normal,
+    // while sparse/noisy 1-point outlier voxels are strongly suppressed instead of amplified.
     for (size_t i = 0; i < totalVoxels; ++i) {
         if (vw[i] > 1e-4f) {
-            float inv = 1.0f / std::pow(vw[i], 0.85f);
+            float inv = 1.0f / (vw[i] + 1.5f);
             vx[i] *= inv;
             vy[i] *= inv;
             vz[i] *= inv;
@@ -770,85 +840,93 @@ TriangleMesh fuseAndExtractMesh(
     float iso = (isoW > 0.0) ? static_cast<float>(isoSum / isoW) : -0.05f;
     if (iso > -1e-4f) iso = -0.02f;
 
-    // 2b. Conservative Multi-View Free-Space Visibility Carving on a 65^3 grid:
-    // Any voxel strictly in front of verified MVS surfaces in >= 6 independent views is proven air.
-    // This cleanly carves away false Poisson balloons and open cavities without biting solid walls.
-    const int Dc = 65;
-    const float voxC = fitSpan / static_cast<float>(Dc - 1);
-    std::vector<uint8_t> freeC(static_cast<size_t>(Dc) * Dc * Dc, 0);
-    for (int fIdx = 0; fIdx < N; ++fIdx) {
-        const auto& dm = depthMaps[fIdx];
-        if (dm.depthMeters.empty()) continue;
-        const auto& fr = dataset.frames[fIdx];
-        Intrinsics intr{
-            dm.width, dm.height,
-            fr.intrinsics.fx / ds, fr.intrinsics.fy / ds,
-            fr.intrinsics.cx / ds, fr.intrinsics.cy / ds
-        };
-        for (int z = 0; z < Dc; ++z) {
-            float wz = fitOrigin.z + z * voxC;
-            for (int y = 0; y < Dc; ++y) {
-                float wy = fitOrigin.y + y * voxC;
-                for (int x = 0; x < Dc; ++x) {
-                    float wx = fitOrigin.x + x * voxC;
-                    Vec3 pc = fr.pose.worldToCamera({wx, wy, wz});
-                    if (pc.z <= 0.08f) continue;
-                    Vec2 uv = intr.project(pc);
-                    int u = static_cast<int>(std::round(uv.x));
-                    int v = static_cast<int>(std::round(uv.y));
-                    if (u < 0 || v < 0 || u >= dm.width || v >= dm.height) continue;
-                    float dSurf = dm.depthMeters[v * dm.width + u];
-                    float cSurf = dm.confidence[v * dm.width + u];
-                    // Carve ONLY using raw cross-view verified MVS anchors (confidence >= 0.50),
-                    // never propagated pixels, so thin rims/edges are never chewed away!
-                    if (dSurf > 0.08f && cSurf >= 0.50f && pc.z < dSurf - 0.030f) {
-                        size_t ci = (static_cast<size_t>(z) * Dc + y) * Dc + x;
-                        if (freeC[ci] < 250) freeC[ci]++;
+    // 2b. Multi-threaded TSDF + Poisson Hybrid Fusion & Free-Space Carving on the D^3 grid:
+    // Where multi-view depth observations exist (anchors + densified faces), TSDF anchors the
+    // zero-crossing to the exact triangulated plane and carves free space at full grid resolution.
+    // Where observations are missing, Screened Poisson smoothly bridges the gap for a watertight solid.
+    const float truncDist = std::max(0.028f, voxelSize * 5.0f);
+    const int minFreeViews = std::max(4, std::min(7, N / 4));
+    const float rampWidth = voxelSize * 2.5f;
+
+    std::vector<float> tsdfVal(totalVoxels, 0.0f);
+    std::vector<float> tsdfW(totalVoxels, 0.0f);
+    {
+        int numThreads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 6);
+        std::atomic<int> nextZ{0};
+        auto tsdfWorker = [&]() {
+            while (true) {
+                int z = nextZ.fetch_add(1);
+                if (z >= D) break;
+                float wz = fitOrigin.z + (z + 0.5f) * voxelSize;
+                for (int y = 0; y < D; ++y) {
+                    float wy = fitOrigin.y + (y + 0.5f) * voxelSize;
+                    size_t rb = (static_cast<size_t>(z) * D + y) * D;
+                    for (int x = 0; x < D; ++x) {
+                        float wx = fitOrigin.x + (x + 0.5f) * voxelSize;
+                        float sumS = 0.0f;
+                        float sumW = 0.0f;
+                        int freeCnt = 0;
+                        for (int fIdx = 0; fIdx < N; ++fIdx) {
+                            const auto& dm = depthMaps[fIdx];
+                            if (dm.depthMeters.empty()) continue;
+                            const auto& fr = dataset.frames[fIdx];
+                            Vec3 pc = fr.pose.worldToCamera({wx, wy, wz});
+                            if (pc.z <= 0.08f) continue;
+                            float fx = fr.intrinsics.fx / ds;
+                            float fy = fr.intrinsics.fy / ds;
+                            float cx = fr.intrinsics.cx / ds;
+                            float cy = fr.intrinsics.cy / ds;
+                            int u = static_cast<int>(std::round(fx * (pc.x / pc.z) + cx));
+                            int v = static_cast<int>(std::round(fy * (pc.y / pc.z) + cy));
+                            if (u < 0 || v < 0 || u >= dm.width || v >= dm.height) continue;
+                            size_t pIdx = static_cast<size_t>(v) * dm.width + u;
+                            float dSurf = dm.depthMeters[pIdx];
+                            float cSurf = dm.confidence[pIdx];
+                            if (dSurf <= 0.08f || cSurf < 0.30f) continue;
+
+                            float sdf = dSurf - pc.z; // >0 in front (air), <0 behind (inside)
+                            // Carve ONLY using high-confidence raw MVS anchors, never propagated pixels
+                            if (cSurf >= 0.58f && sdf > 0.025f) ++freeCnt;
+                            if (sdf >= -truncDist) {
+                                float sNorm = std::clamp(sdf / truncDist, -1.0f, 1.0f);
+                                float w = (cSurf >= 0.55f) ? 1.0f : 0.15f;
+                                sumS += sNorm * w;
+                                sumW += w;
+                            }
+                        }
+                        size_t idx = rb + x;
+                        if (freeCnt >= minFreeViews) {
+                            tsdfVal[idx] = 1.0f;
+                            tsdfW[idx] = std::max(sumW, 4.0f);
+                        } else if (sumW > 0.0f) {
+                            tsdfVal[idx] = sumS / sumW;
+                            tsdfW[idx] = sumW;
+                        }
                     }
                 }
             }
-        }
+        };
+        std::vector<std::thread> pool;
+        for (int t = 0; t < numThreads; ++t) pool.emplace_back(tsdfWorker);
+        for (auto& th : pool) th.join();
     }
-    const int minFreeViews = std::max(3, std::min(6, N / 5));
-    std::vector<float> carveF(static_cast<size_t>(Dc) * Dc * Dc, 0.0f);
-    for (size_t i = 0; i < carveF.size(); ++i) {
-        carveF[i] = (freeC[i] >= minFreeViews) ? 1.0f : 0.0f;
-    }
-    std::vector<uint8_t>().swap(freeC);
-    gaussianSmooth3D(carveF, Dc, 1);
 
-    // Shift scalar field so surface = 0, inside < 0, outside > 0, apply conservative free-space
-    // carving and clean flat base below clipBottomY
-    const float rampWidth = voxelSize * 2.5f;
-    const float fineToCarve = static_cast<float>(Dc - 1) / static_cast<float>(D - 1);
     for (int z = 0; z < D; ++z) {
-        float gz = z * fineToCarve;
-        int z0 = std::min(Dc - 2, static_cast<int>(gz));
-        float tz = gz - z0;
         for (int y = 0; y < D; ++y) {
-            float gy = y * fineToCarve;
-            int y0 = std::min(Dc - 2, static_cast<int>(gy));
-            float ty = gy - y0;
             float wy = fitOrigin.y + (y + 0.5f) * voxelSize;
             size_t rb = (static_cast<size_t>(z) * D + y) * D;
             for (int x = 0; x < D; ++x) {
-                float gx = x * fineToCarve;
-                int x0 = std::min(Dc - 2, static_cast<int>(gx));
-                float tx = gx - x0;
-                auto E = [&](int a, int b, int c) {
-                    return carveF[(static_cast<size_t>(c) * Dc + b) * Dc + a];
-                };
-                float c00 = E(x0, y0, z0) * (1.0f - tx) + E(x0 + 1, y0, z0) * tx;
-                float c10 = E(x0, y0 + 1, z0) * (1.0f - tx) + E(x0 + 1, y0 + 1, z0) * tx;
-                float c01 = E(x0, y0, z0 + 1) * (1.0f - tx) + E(x0 + 1, y0, z0 + 1) * tx;
-                float c11 = E(x0, y0 + 1, z0 + 1) * (1.0f - tx) + E(x0 + 1, y0 + 1, z0 + 1) * tx;
-                float cf = (c00 * (1.0f - ty) + c10 * ty) * (1.0f - tz) +
-                           (c01 * (1.0f - ty) + c11 * ty) * tz;
-
                 size_t idx = rb + x;
                 float val = chi[idx] - iso;
-                if (cf > 0.45f) {
-                    val = std::max(val, (cf - 0.45f) * 0.40f);
+                float w = tsdfW[idx];
+                if (w > 0.5f) {
+                    float tv = tsdfVal[idx];
+                    if (tv > 0.35f && w >= 2.0f) {
+                        val = std::max(val, tv * 0.25f);
+                    } else {
+                        float alpha = std::clamp((w - 0.3f) / 2.5f, 0.0f, 0.72f);
+                        val = (1.0f - alpha) * val + alpha * (tv * 0.12f);
+                    }
                 }
                 if (wy < clipBottomY) {
                     float below = (clipBottomY - wy) / rampWidth;
@@ -858,8 +936,10 @@ TriangleMesh fuseAndExtractMesh(
             }
         }
     }
-    // 1 final light Gaussian pass on chi to keep surfaces silky smooth
-    gaussianSmooth3D(chi, D, 1);
+    std::vector<float>().swap(tsdfVal);
+    std::vector<float>().swap(tsdfW);
+    // 2 light Gaussian passes on chi smooth out MVS depth quantization without rounding box corners
+    gaussianSmooth3D(chi, D, 2);
 
     // 3. Marching Cubes extraction of the closed zero-level surface
     return extractMarchingCubesFromField(
