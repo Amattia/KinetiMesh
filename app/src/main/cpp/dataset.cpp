@@ -153,6 +153,10 @@ bool ScanDataset::loadFromDirectory(const std::string& dir) {
 
 bool ScanDataset::refineBoundsFromCameraRays() {
     if (frames.size() < 6) return false;
+    // Turntable mode: bounds come from the calibrated platter. Users aim at the platter
+    // center, so optical axes converge on the base (y~0), not on the object; snapping
+    // there drops the base plane and fuses the whole marker sheet into the mesh.
+    if (!autoBounds) return false;
 
     // Solve closest point to all camera optical axes: min sum || (I - d d^T)(x - o) ||^2
     float A[3][3] = {};
@@ -201,8 +205,12 @@ bool ScanDataset::refineBoundsFromCameraRays() {
 
     bool updated = false;
     // In Free AR autoBounds mode, always snap to converged optical-axis intersection and auto-size
-    if (autoBounds && newErr < 0.16f) {
-        if (shift > 0.015f && newErr <= curErr * 1.05f) {
+    // (including recovery if ARCore SLAM relocalized camera poses away from initial objectCenter)
+    if (autoBounds && (newErr < 0.22f || (newErr < 0.35f && curErr > 0.35f && newErr < curErr * 0.65f))) {
+        if (shift > 0.015f && (newErr <= curErr * 1.05f || curErr > 0.30f)) {
+            if (hasBasePlane && shift > 0.25f) {
+                hasBasePlane = false;
+            }
             objectCenter = rayCenter;
             updated = true;
         }
@@ -212,7 +220,7 @@ bool ScanDataset::refineBoundsFromCameraRays() {
             objectRadius = autoR;
             updated = true;
         }
-    } else if (shift > 0.05f && newErr < 0.12f && newErr < curErr * 0.75f) {
+    } else if (shift > 0.05f && newErr < 0.16f && newErr < curErr * 0.75f) {
         objectCenter = rayCenter;
         updated = true;
     }

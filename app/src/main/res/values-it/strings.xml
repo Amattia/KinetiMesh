@@ -20,13 +20,23 @@
 
     <string name="tut_ar_levels_title">Libera AR: 3 Livelli di Altezza (36 foto)</string>
     <string name="tut_ar_levels_desc">Gira a 360° attorno all\'oggetto su 3 altezze diverse tenendolo sempre centrato:</string>
-    <string name="ar_level_low_title">1. Foto in basso (anello esterno)</string>
-    <string name="ar_level_low_desc">Abbassa la vista all\'altezza dell\'oggetto (0°–18°) e gira attorno.</string>
-    <string name="ar_level_mid_title">2. Foto al centro (anello medio)</string>
-    <string name="ar_level_mid_desc">Tieni il dispositivo a mezza altezza inclinato (~30°) verso il centro.</string>
-    <string name="ar_level_high_title">3. Foto dall\'alto (anello interno)</string>
-    <string name="ar_level_high_desc">Alza il dispositivo quasi perpendicolare sopra l\'oggetto (&gt;42°).</string>
+    <string name="ar_level_mid_title">1. Foto al centro (anello medio, 20°–44°)</string>
+    <string name="ar_level_mid_desc">Parti a mezza altezza (~30° verso il centro) a 50–90 cm di distanza.</string>
+    <string name="ar_level_low_title">2. Foto in basso (anello esterno, 0°–20°)</string>
+    <string name="ar_level_low_desc">Abbassa il device ad altezza oggetto e fai un giro completo.</string>
+    <string name="ar_level_high_title">3. Foto dall\'alto (anello interno, 44°–75°)</string>
+    <string name="ar_level_high_desc">Alza il device sopra l\'oggetto inclinato dall\'alto verso il basso.</string>
     <string name="ar_dome_colors_hint">Ciano = dove sei ora • Verde = acquisito • Giallo = prossimo angolo</string>
+
+    <string name="tut_tt_setup_title">Piatto Girevole: Posizione Device (24 foto)</string>
+    <string name="tut_tt_setup_desc">Tieni il device FERMO inclinato dall\'alto verso il tappetino A4 e ruota SOLO il piatto:</string>
+    <string name="tt_step_1_title">1. Device FISSO a 30–45 cm, inclinato di 30°–45°</string>
+    <string name="tt_step_1_desc">Appoggia il tablet su un supporto (o gomiti sul tavolo) guardando dall\'alto in diagonale: nell\'inquadratura devono vedersi TUTTO l\'oggetto + almeno 6–8 marker neri A4.</string>
+    <string name="tt_step_2_title">2. Ruota SOLO il piatto: bastano 24 foto (ogni 15°)</string>
+    <string name="tt_step_2_desc">NON servono 36 foto! Ruota piatto/foglio A4 di ~15° alla volta e fermati mezzo secondo: in Auto scatta da solo (minimo 12 foto, giro completo 24).</string>
+    <string name="tt_step_3_title">3. Luce uniforme e Blocco Esposizione (lucchetto)</string>
+    <string name="tt_step_3_desc">Evita ombre forti sul foglio A4 bianco e tocca l\'icona lucchetto in alto per fissare l\'esposizione prima di ruotare.</string>
+    <string name="tt_diagram_hint">Device FERMO • Ruota il piatto di ~15° × 24 scatti • Minimo 12 foto</string>
 
     <string name="tut_3_title">Consigli per la Qualità</string>
     <string name="tut_3_desc">Posiziona l\'oggetto su una superficie ben illuminata con luce diffusa. Evita superfici lucide o trasparenti e muoviti piano con indicatore verde.</string>
@@ -111,8 +121,15 @@
     <string name="tt_mat_ok">Tappetino OK • %1$d°</string>
     <string name="tt_markers">Marker: %1$d/8</string>
     <string name="tt_print_mat">Stampa Tappetino A4</string>
-    <string name="tt_status_ok">Ruota lentamente il piatto girevole (Nitidezza: %1$d)</string>
-    <string name="tt_status_aim">Tieni fermo il device e inquadra tutti gli 8 marker</string>
+    <string name="tt_status_ok">Ruota il piatto di ~15° e fermati (%1$d/24 • Nitidezza: %2$d)</string>
+    <string name="tt_status_ready">Ottima copertura (%1$d/24) — premi Genera 3D o completa il giro</string>
+    <string name="tt_status_done">✓ Giro 360° completo (24/24)! Premi Genera 3D</string>
+    <string name="tt_status_aim">Tieni fermo il device (30–45 cm, inclinato 30°–45°) inquadrando oggetto + marker A4</string>
+    <string name="tt_pose_pill">%1$d cm • %2$d°</string>
+    <string name="tt_warn_too_low">↑ Alza di più il device (%1$d° → 30°–45°)</string>
+    <string name="tt_warn_too_high">↓ Inclina meno dall\'alto (%1$d° → 30°–45°)</string>
+    <string name="tt_warn_too_close">Allontanati leggermente (%1$d cm → 30–45 cm)</string>
+    <string name="tt_warn_too_far">Avvicinati al tappetino (%1$d cm → 30–45 cm)</string>
 
     <string name="proc_title">Ricostruzione 3D Offline</string>
     <string name="proc_notif_title">KinetiMesh — Elaborazione Offline</string>

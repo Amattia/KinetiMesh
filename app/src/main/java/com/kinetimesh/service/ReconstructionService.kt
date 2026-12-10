@@ -6,8 +6,10 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.kinetimesh.R
 import com.kinetimesh.data.ReconstructionReport
@@ -50,10 +52,22 @@ class ReconstructionService : Service() {
         val basePlaneY = intent.getFloatExtra(EXTRA_BASE_PLANE_Y, -0.15f)
         val frameCount = intent.getIntExtra(EXTRA_FRAME_COUNT, 0)
 
-        startForeground(NOTIF_ID, buildNotification(getString(R.string.proc_starting), 0))
+        val startNotif = buildNotification(getString(R.string.proc_starting), 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                startForeground(NOTIF_ID, startNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            }.onFailure {
+                runCatching { startForeground(NOTIF_ID, startNotif) }
+            }
+        } else {
+            runCatching { startForeground(NOTIF_ID, startNotif) }
+        }
 
         scope.launch {
             val outStl = File(scanDir, "model.stl").absolutePath
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            var lastNotifMs = 0L
+            var lastNotifStage = -1
             _state.value = ReconstructionUiState(
                 isRunning = true,
                 scanDir = scanDir,
@@ -77,8 +91,14 @@ class ReconstructionService : Service() {
                         stageLabel = label,
                         progress = overall
                     )
-                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    nm.notify(NOTIF_ID, buildNotification(label, (overall * 100).toInt()))
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (nowMs - lastNotifMs >= 250L || stage != lastNotifStage) {
+                        lastNotifMs = nowMs
+                        lastNotifStage = stage
+                        runCatching {
+                            nm.notify(NOTIF_ID, buildNotification(label, (overall * 100).toInt()))
+                        }
+                    }
                 }
             }
 
@@ -98,7 +118,9 @@ class ReconstructionService : Service() {
                 val repo = ScanRepository(filesDir)
                 repo.saveScanInfo(scanFolder, scanName, frameCount, report)
 
-                if (report.success) {
+                // Debug builds keep raw frames so scans can be re-run offline for diagnosis
+                val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                if (report.success && !isDebuggable) {
                     // Free temporary raw frames & depth maps (~20-40 MB) once STL is verified
                     scanFolder.listFiles { f ->
                         (f.name.startsWith("frame_") && f.name.endsWith(".gray")) ||
@@ -139,7 +161,7 @@ class ReconstructionService : Service() {
                     outputStlPath = null
                 )
             } finally {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
             }
         }

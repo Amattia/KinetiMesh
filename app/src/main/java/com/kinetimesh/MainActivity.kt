@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -76,6 +77,8 @@ private sealed class ScreenRoute {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Prevent phone/tablet display from sleeping during hands-free Turntable scans or 3D processing
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             Scan3DTheme {
                 Scanner3DApp(filesDir = filesDir)
@@ -153,7 +156,11 @@ private fun Scanner3DApp(filesDir: File) {
             putExtra(ReconstructionService.EXTRA_BASE_PLANE_Y, basePlaneY)
             putExtra(ReconstructionService.EXTRA_FRAME_COUNT, frameCount)
         }
-        ContextCompat.startForegroundService(context, intent)
+        runCatching {
+            ContextCompat.startForegroundService(context, intent)
+        }.onFailure {
+            runCatching { context.startService(intent) }
+        }
         route = ScreenRoute.Processing
     }
 
@@ -758,11 +765,21 @@ private fun ProcessingScreen(
     onCancelToHome: () -> Unit
 ) {
     val state by ReconstructionService.state.collectAsState()
+    var showFallbackCancel by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.outputStlPath, state.isRunning) {
         val out = state.outputStlPath
         if (!state.isRunning && out != null) {
             onCompleted(out)
+        }
+    }
+
+    LaunchedEffect(state.isRunning, state.report) {
+        if (!state.isRunning && state.report == null && state.outputStlPath == null) {
+            kotlinx.coroutines.delay(5000L)
+            showFallbackCancel = true
+        } else {
+            showFallbackCancel = false
         }
     }
 
@@ -810,6 +827,20 @@ private fun ProcessingScreen(
                 )
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = onCancelToHome) { Text(stringResource(R.string.proc_back_home)) }
+            } else if (state.outputStlPath == null) {
+                CircularProgressIndicator(color = Scan3DColors.CyanPrimary)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    stringResource(R.string.proc_starting),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Scan3DColors.TextSecondary
+                )
+                if (showFallbackCancel) {
+                    Spacer(Modifier.height(20.dp))
+                    OutlinedButton(onClick = onCancelToHome) {
+                        Text(stringResource(R.string.proc_back_home))
+                    }
+                }
             }
         }
     }

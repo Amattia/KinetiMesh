@@ -17,7 +17,8 @@ class ScanDatasetWriter(
     private var objectRadius: Float,
     private var basePlaneY: Float,
     private var hasValidBasePlane: Boolean = true,
-    private var autoBounds: Boolean = false
+    private var autoBounds: Boolean = false,
+    private var objectAnchor: Anchor? = null
 ) {
     private data class CapturedArFrameMeta(
         val idx: Int,
@@ -40,10 +41,20 @@ class ScanDatasetWriter(
         private set
 
     @Synchronized
-    fun updateObjectBounds(center: FloatArray, radius: Float) {
+    fun updateObjectBounds(center: FloatArray, radius: Float, anchor: Anchor? = null) {
         if (finalized) return
         objectCenter = center.copyOf()
         objectRadius = radius
+        if (anchor != null) {
+            objectAnchor = anchor
+        }
+    }
+
+    @Synchronized
+    fun syncAnchorCenter(center: FloatArray, planeY: Float) {
+        if (finalized) return
+        objectCenter = center.copyOf()
+        basePlaneY = planeY
     }
 
     @Synchronized
@@ -52,6 +63,8 @@ class ScanDatasetWriter(
             runCatching { fm.anchor?.detach() }
         }
         arFrameMetas.clear()
+        runCatching { objectAnchor?.detach() }
+        objectAnchor = null
     }
 
     private fun formatPoseLine(
@@ -244,6 +257,18 @@ class ScanDatasetWriter(
         }
         arFrameMetas.clear()
         resolvedFrameLines.addAll(metaLines)
+
+        val objAnc = objectAnchor
+        if (objAnc != null && runCatching { objAnc.trackingState == TrackingState.TRACKING }.getOrDefault(false)) {
+            runCatching {
+                val ap = objAnc.pose.translation
+                val dy = ap[1] - objectCenter[1]
+                objectCenter = floatArrayOf(ap[0], ap[1], ap[2])
+                basePlaneY += dy
+            }
+        }
+        runCatching { objAnc?.detach() }
+        objectAnchor = null
 
         val header = listOf(
             String.format(Locale.US, "object_center %.6f %.6f %.6f", objectCenter[0], objectCenter[1], objectCenter[2]),

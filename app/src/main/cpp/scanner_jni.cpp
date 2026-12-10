@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <string>
 #include <sstream>
+#include <thread>
 #include <android/log.h>
 
 #include "blur_detector.h"
@@ -142,8 +143,9 @@ Java_com_kinetimesh_nativebridge_NativeScanner_nativeReconstructToStl(
         cbMethod = env->GetMethodID(cbClass, "onProgress", "(IF)V");
     }
 
+    const auto callerTid = std::this_thread::get_id();
     auto notify = [&](int stage, float p) {
-        if (progressCallback && cbMethod) {
+        if (progressCallback && cbMethod && std::this_thread::get_id() == callerTid) {
             env->CallVoidMethod(progressCallback, cbMethod, stage, p);
         }
     };

@@ -124,8 +124,8 @@ float computeZncc(int rx, int ry, float depth, int vIdx) {
 
     float meanR = sumR / float(count);
     float meanS = sumS / float(count);
-    // Reject gross brightness mismatch (e.g. dark object matching bright white wall)
-    if (abs(meanR - meanS) > 45.0) return -1.0;
+    // Reject extreme black-vs-white mismatch while tolerating realistic room Auto-Exposure swings
+    if (abs(meanR - meanS) > 85.0) return -1.0;
 
     float num = 0.0, denR = 0.0, denS = 0.0;
     for (int i = 0; i < count; ++i) {

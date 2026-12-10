@@ -22,13 +22,23 @@
 
     <string name="tut_ar_levels_title">Free AR: 3 Height Passes (36 Shots)</string>
     <string name="tut_ar_levels_desc">Walk 360° around the object at 3 different camera heights while keeping it centered:</string>
-    <string name="ar_level_low_title">1. Low shots (outer ring)</string>
-    <string name="ar_level_low_desc">Lower your device to object height (0°–18°) and walk around.</string>
-    <string name="ar_level_mid_title">2. Center shots (middle ring)</string>
-    <string name="ar_level_mid_desc">Hold at mid height angled ~30° toward the object center.</string>
-    <string name="ar_level_high_title">3. Top shots (inner ring)</string>
-    <string name="ar_level_high_desc">Raise the device almost perpendicular above the object (&gt;42°).</string>
+    <string name="ar_level_mid_title">1. Center shots (middle ring, 20°–44°)</string>
+    <string name="ar_level_mid_desc">Start at mid height (~30° angled toward center) from 50–90 cm away.</string>
+    <string name="ar_level_low_title">2. Low shots (outer ring, 0°–20°)</string>
+    <string name="ar_level_low_desc">Lower your device to object height and walk around 360°.</string>
+    <string name="ar_level_high_title">3. Top shots (inner ring, 44°–75°)</string>
+    <string name="ar_level_high_desc">Raise the device high above the object, looking steep down.</string>
     <string name="ar_dome_colors_hint">Cyan = you are here • Green = captured • Yellow = next angle</string>
+
+    <string name="tut_tt_setup_title">Turntable: Device Setup (24 Shots)</string>
+    <string name="tut_tt_setup_desc">Keep your device STILL pointing diagonally down at the A4 mat and rotate ONLY the plate/mat:</string>
+    <string name="tt_step_1_title">1. Fixed device: 30–45 cm away, tilted 30°–45°</string>
+    <string name="tt_step_1_desc">Rest the tablet on a stand (or elbows on desk) looking diagonally down so BOTH the whole object and at least 6–8 black A4 markers fit in frame.</string>
+    <string name="tt_step_2_title">2. Rotate ONLY the plate: 24 shots (every 15°)</string>
+    <string name="tt_step_2_desc">36 shots are NOT needed! Turn the plate/A4 sheet ~15° at a time and pause 0.5 s: Auto-capture fires on its own (12 min, 24 full turn).</string>
+    <string name="tt_step_3_title">3. Even light &amp; Exposure Lock (padlock icon)</string>
+    <string name="tt_step_3_desc">Avoid harsh shadows on the white A4 paper and tap the padlock icon at top-right to lock brightness before rotating.</string>
+    <string name="tt_diagram_hint">Device stays STILL • Rotate plate ~15° × 24 shots • Min 12 shots</string>
 
     <string name="tut_3_title">Tips for Best Quality</string>
     <string name="tut_3_desc">Place the object on a well-lit surface with even lighting. Avoid shiny or transparent materials and move smoothly while the sharpness indicator is green.</string>
@@ -117,8 +127,15 @@
     <string name="tt_mat_ok">Mat OK • %1$d°</string>
     <string name="tt_markers">Markers: %1$d/8</string>
     <string name="tt_print_mat">Print A4 Mat</string>
-    <string name="tt_status_ok">Slowly rotate the turntable (Sharpness: %1$d)</string>
-    <string name="tt_status_aim">Keep device still and frame all 8 mat markers</string>
+    <string name="tt_status_ok">Rotate plate ~15° and pause (%1$d/24 • Sharpness: %2$d)</string>
+    <string name="tt_status_ready">Great coverage (%1$d/24) — tap Build 3D or finish turn</string>
+    <string name="tt_status_done">✓ Full 360° turn complete (24/24)! Tap Build 3D</string>
+    <string name="tt_status_aim">Keep device still (30–45 cm, tilted 30°–45°) framing object + A4 markers</string>
+    <string name="tt_pose_pill">%1$d cm • %2$d°</string>
+    <string name="tt_warn_too_low">↑ Raise device higher (%1$d° → 30°–45°)</string>
+    <string name="tt_warn_too_high">↓ Lower angle slightly (%1$d° → 30°–45°)</string>
+    <string name="tt_warn_too_close">Step back slightly (%1$d cm → 30–45 cm)</string>
+    <string name="tt_warn_too_far">Move closer to mat (%1$d cm → 30–45 cm)</string>
 
     <!-- Processing -->
     <string name="proc_title">Offline 3D Reconstruction</string>

@@ -821,7 +821,7 @@ TriangleMesh fuseAndExtractMesh(
     const int numCycles = (D >= 120) ? 8 : 6;
     for (int c = 0; c < numCycles; ++c) {
         solvePoissonVCycle(chi, rhs, D);
-        if (progressCb) progressCb(0.35f + 0.30f * (c + 1) / static_cast<float>(numCycles));
+        if (progressCb) progressCb(0.35f + 0.17f * (c + 1) / static_cast<float>(numCycles));
     }
     std::vector<float>().swap(rhs);
 
@@ -851,12 +851,43 @@ TriangleMesh fuseAndExtractMesh(
     std::vector<float> tsdfVal(totalVoxels, 0.0f);
     std::vector<float> tsdfW(totalVoxels, 0.0f);
     {
+        struct FastFrameView {
+            Mat3 R_wc;
+            Vec3 t_cw;
+            float fx, fy, cx, cy;
+            int w, h;
+            const float* depth;
+            const float* conf;
+        };
+        std::vector<FastFrameView> views;
+        views.reserve(N);
+        for (int fIdx = 0; fIdx < N; ++fIdx) {
+            const auto& dm = depthMaps[fIdx];
+            if (dm.depthMeters.empty() || dm.width <= 0 || dm.height <= 0) continue;
+            const auto& fr = dataset.frames[fIdx];
+            views.push_back(FastFrameView{
+                fr.pose.R_cw.transposed(),
+                fr.pose.t_cw,
+                fr.intrinsics.fx / ds,
+                fr.intrinsics.fy / ds,
+                fr.intrinsics.cx / ds,
+                fr.intrinsics.cy / ds,
+                dm.width,
+                dm.height,
+                dm.depthMeters.data(),
+                dm.confidence.data()
+            });
+        }
+
         int numThreads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 6);
         std::atomic<int> nextZ{0};
-        auto tsdfWorker = [&]() {
+        auto tsdfWorker = [&](int threadId) {
             while (true) {
                 int z = nextZ.fetch_add(1);
                 if (z >= D) break;
+                if (threadId == 0 && progressCb && (z % 4 == 0)) {
+                    progressCb(0.52f + 0.23f * static_cast<float>(z) / static_cast<float>(D));
+                }
                 float wz = fitOrigin.z + (z + 0.5f) * voxelSize;
                 for (int y = 0; y < D; ++y) {
                     float wy = fitOrigin.y + (y + 0.5f) * voxelSize;
@@ -866,25 +897,23 @@ TriangleMesh fuseAndExtractMesh(
                         float sumS = 0.0f;
                         float sumW = 0.0f;
                         int freeCnt = 0;
-                        for (int fIdx = 0; fIdx < N; ++fIdx) {
-                            const auto& dm = depthMaps[fIdx];
-                            if (dm.depthMeters.empty()) continue;
-                            const auto& fr = dataset.frames[fIdx];
-                            Vec3 pc = fr.pose.worldToCamera({wx, wy, wz});
-                            if (pc.z <= 0.08f) continue;
-                            float fx = fr.intrinsics.fx / ds;
-                            float fy = fr.intrinsics.fy / ds;
-                            float cx = fr.intrinsics.cx / ds;
-                            float cy = fr.intrinsics.cy / ds;
-                            int u = static_cast<int>(std::round(fx * (pc.x / pc.z) + cx));
-                            int v = static_cast<int>(std::round(fy * (pc.y / pc.z) + cy));
-                            if (u < 0 || v < 0 || u >= dm.width || v >= dm.height) continue;
-                            size_t pIdx = static_cast<size_t>(v) * dm.width + u;
-                            float dSurf = dm.depthMeters[pIdx];
-                            float cSurf = dm.confidence[pIdx];
+                        for (const auto& vw : views) {
+                            Vec3 dp{wx - vw.t_cw.x, wy - vw.t_cw.y, wz - vw.t_cw.z};
+                            float pz = vw.R_wc.m[6] * dp.x + vw.R_wc.m[7] * dp.y + vw.R_wc.m[8] * dp.z;
+                            if (pz <= 0.08f) continue;
+                            float invZ = 1.0f / pz;
+                            float px = vw.R_wc.m[0] * dp.x + vw.R_wc.m[1] * dp.y + vw.R_wc.m[2] * dp.z;
+                            int u = static_cast<int>(std::round(vw.fx * (px * invZ) + vw.cx));
+                            if (u < 0 || u >= vw.w) continue;
+                            float py = vw.R_wc.m[3] * dp.x + vw.R_wc.m[4] * dp.y + vw.R_wc.m[5] * dp.z;
+                            int v = static_cast<int>(std::round(vw.fy * (py * invZ) + vw.cy));
+                            if (v < 0 || v >= vw.h) continue;
+                            size_t pIdx = static_cast<size_t>(v) * vw.w + u;
+                            float dSurf = vw.depth[pIdx];
+                            float cSurf = vw.conf[pIdx];
                             if (dSurf <= 0.08f || cSurf < 0.30f) continue;
 
-                            float sdf = dSurf - pc.z; // >0 in front (air), <0 behind (inside)
+                            float sdf = dSurf - pz; // >0 in front (air), <0 behind (inside)
                             // Carve ONLY using high-confidence raw MVS anchors, never propagated pixels
                             if (cSurf >= 0.58f && sdf > 0.025f) ++freeCnt;
                             if (sdf >= -truncDist) {
@@ -906,10 +935,14 @@ TriangleMesh fuseAndExtractMesh(
                 }
             }
         };
+        // Run worker 0 on the calling thread (so progressCb stays on the attached JNI thread!)
+        // and spawn (numThreads - 1) helper threads.
         std::vector<std::thread> pool;
-        for (int t = 0; t < numThreads; ++t) pool.emplace_back(tsdfWorker);
+        for (int t = 1; t < numThreads; ++t) pool.emplace_back(tsdfWorker, t);
+        tsdfWorker(0);
         for (auto& th : pool) th.join();
     }
+    if (progressCb) progressCb(0.75f);
 
     for (int z = 0; z < D; ++z) {
         for (int y = 0; y < D; ++y) {
@@ -945,7 +978,7 @@ TriangleMesh fuseAndExtractMesh(
     return extractMarchingCubesFromField(
         chi, nullptr, D, fitOrigin, voxelSize,
         [&](float p) {
-            if (progressCb) progressCb(0.70f + 0.30f * p);
+            if (progressCb) progressCb(0.75f + 0.25f * p);
         }
     );
 }

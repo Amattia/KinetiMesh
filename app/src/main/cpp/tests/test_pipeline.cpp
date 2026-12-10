@@ -8,6 +8,7 @@
 #include "../mvs_reconstructor.h"
 #include "../tsdf_mesher.h"
 #include "../mesh_print_prep.h"
+#include "../turntable_tracker.h"
 
 // Host-side synthetic test: renders 16 textured views of a 3D sphere,
 // runs MVS -> TSDF -> Marching Cubes -> Watertight STL Prep, and verifies
@@ -99,5 +100,60 @@ int main() {
     assert(report.isWatertight);
     assert(report.sizeXmm > 80.0f && report.sizeXmm < 150.0f);
     assert(writeBinaryStl(mesh, "test_sphere_out.stl"));
+
+    // Turntable 24-shot (15 deg) oblique + partial-occlusion regression test
+    {
+        const int TW = 640, TH = 480;
+        Intrinsics ttIntr{TW, TH, 540.0f, 540.0f, 320.0f, 240.0f};
+        const float matR = 0.090f;
+        const float ttDist = 0.36f;
+        const float elevRad = 32.0f * 3.14159265f / 180.0f;
+        for (int step = 0; step < 24; ++step) {
+            float trueDeg = step * 15.0f;
+            float rad = trueDeg * 3.14159265f / 180.0f;
+            Vec3 camPos{ttDist * std::cos(elevRad) * std::cos(rad),
+                        ttDist * std::sin(elevRad),
+                        ttDist * std::cos(elevRad) * std::sin(rad)};
+            Vec3 fwd = (Vec3{0.0f, 0.02f, 0.0f} - camPos).normalized();
+            Vec3 right = Vec3{0.0f, 1.0f, 0.0f}.cross(fwd).normalized();
+            Vec3 down = fwd.cross(right).normalized();
+            Pose3D pose;
+            pose.t_cw = camPos;
+            pose.R_cw.m[0] = right.x; pose.R_cw.m[1] = down.x; pose.R_cw.m[2] = fwd.x;
+            pose.R_cw.m[3] = right.y; pose.R_cw.m[4] = down.y; pose.R_cw.m[5] = fwd.y;
+            pose.R_cw.m[6] = right.z; pose.R_cw.m[7] = down.z; pose.R_cw.m[8] = fwd.z;
+
+            std::vector<uint8_t> img(TW * TH, 32);
+            for (int y = 0; y < TH; ++y) {
+                for (int x = 0; x < TW; ++x) {
+                    Vec3 rayC = ttIntr.unproject(static_cast<float>(x), static_cast<float>(y), 1.0f).normalized();
+                    Vec3 rayW = pose.R_cw * rayC;
+                    if (std::abs(rayW.y) > 1e-5f) {
+                        float t = -camPos.y / rayW.y;
+                        if (t > 0.0f) {
+                            Vec3 hit = camPos + rayW * t;
+                            if (std::abs(hit.x) < 0.105f && std::abs(hit.z) < 0.148f) {
+                                img[y * TW + x] = 205;
+                                for (int m = 0; m < 8; ++m) {
+                                    float th = (2.0f * 3.14159265f * m) / 8.0f;
+                                    float mr = (m == 0) ? 0.0095f : 0.0055f;
+                                    if (std::hypot(hit.x - matR * std::cos(th), hit.z - matR * std::sin(th)) <= mr) {
+                                        img[y * TW + x] = 38;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            auto ttRes = estimateTurntablePose(img.data(), TW, TH, TW, ttIntr, matR);
+            assert(ttRes.detected);
+            float diff = std::abs(ttRes.angleDeg - trueDeg);
+            if (diff > 180.0f) diff = 360.0f - diff;
+            assert(diff < 3.5f);
+        }
+        std::printf("Turntable 24-shot Oblique Test: 24/24 angles OK!\n");
+    }
+
     return 0;
 }

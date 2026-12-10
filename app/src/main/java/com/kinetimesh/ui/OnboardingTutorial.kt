@@ -38,12 +38,18 @@ import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
 
+private enum class TutorialDiagramType {
+    NONE,
+    TURNTABLE_SETUP,
+    AR_THREE_LEVELS
+}
+
 private data class TutorialPage(
     val titleRes: Int,
     val descRes: Int,
     val icon: ImageVector,
     val accent: Color,
-    val showArLevelsDiagram: Boolean = false
+    val diagramType: TutorialDiagramType = TutorialDiagramType.NONE
 )
 
 /**
@@ -146,15 +152,15 @@ fun ArThreeLevelsDiagram(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(10.dp))
 
         LevelLegendRow(
-            dotColor = lowColor,
-            title = stringResource(R.string.ar_level_low_title),
-            desc = stringResource(R.string.ar_level_low_desc)
-        )
-        Spacer(Modifier.height(6.dp))
-        LevelLegendRow(
             dotColor = midColor,
             title = stringResource(R.string.ar_level_mid_title),
             desc = stringResource(R.string.ar_level_mid_desc)
+        )
+        Spacer(Modifier.height(6.dp))
+        LevelLegendRow(
+            dotColor = lowColor,
+            title = stringResource(R.string.ar_level_low_title),
+            desc = stringResource(R.string.ar_level_low_desc)
         )
         Spacer(Modifier.height(6.dp))
         LevelLegendRow(
@@ -165,6 +171,195 @@ fun ArThreeLevelsDiagram(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.ar_dome_colors_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = Scan3DColors.TextSecondary,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/**
+ * Reusable visual diagram explaining how to position the tablet/phone relative to the Turntable & A4 mat:
+ * - Tablet FIXED on a stand (or resting on elbows) at 30–45 cm distance, tilted 30°–45° diagonally down
+ * - Framing BOTH the object in the center AND the 8 black markers on the white A4 sheet
+ * - Rotating ONLY the turntable/mat in ~15° steps (24 photos total, min 12)
+ */
+@Composable
+fun TurntableSetupDiagram(modifier: Modifier = Modifier) {
+    val cyan = Color(0xFF29D8FF)
+    val emerald = Color(0xFF00E676)
+    val amber = Color(0xFFFFCA28)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(136.dp)
+                .background(Color(0xFF09101C), RoundedCornerShape(14.dp))
+        ) {
+            val tableY = size.height * 0.80f
+            val plateCx = size.width * 0.30f
+            val plateRx = size.width * 0.19f
+            val plateRy = size.height * 0.11f
+
+            // Desk line
+            drawLine(
+                color = Color.White.copy(alpha = 0.20f),
+                start = Offset(size.width * 0.05f, tableY + plateRy + 4f),
+                end = Offset(size.width * 0.95f, tableY + plateRy + 4f),
+                strokeWidth = 2f
+            )
+
+            // White A4 mat / turntable ellipse in perspective
+            drawOval(
+                color = Color(0xFFE8EEF5),
+                topLeft = Offset(plateCx - plateRx, tableY - plateRy),
+                size = Size(plateRx * 2f, plateRy * 2f)
+            )
+            drawOval(
+                color = emerald.copy(alpha = 0.75f),
+                topLeft = Offset(plateCx - plateRx, tableY - plateRy),
+                size = Size(plateRx * 2f, plateRy * 2f),
+                style = Stroke(width = 2.5f)
+            )
+
+            // 8 black calibration markers around the A4 mat ring (marker #0 larger)
+            for (i in 0 until 8) {
+                val ang = (2.0 * Math.PI * i) / 8.0
+                val mx = plateCx + (plateRx * 0.78f * cos(ang)).toFloat()
+                val my = tableY + (plateRy * 0.75f * sin(ang)).toFloat()
+                val mr = if (i == 0) 5.2f else 3.3f
+                drawCircle(color = Color(0xFF111824), radius = mr, center = Offset(mx, my))
+            }
+
+            // Rotation arrow below plate showing ONLY the plate rotates (15° x 24)
+            drawArc(
+                color = emerald,
+                startAngle = 15f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(plateCx - plateRx * 0.95f, tableY - plateRy * 0.4f),
+                size = Size(plateRx * 1.9f, plateRy * 2.1f),
+                style = Stroke(width = 3f, cap = StrokeCap.Round)
+            )
+
+            // 3D object standing in center of mat
+            val objW = size.width * 0.11f
+            val objH = size.height * 0.28f
+            val objTopLeft = Offset(plateCx - objW * 0.5f, tableY - objH)
+            val objCenter = Offset(plateCx, tableY - objH * 0.42f)
+            drawRoundRect(
+                color = Color(0xFF284264),
+                topLeft = objTopLeft,
+                size = Size(objW, objH),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            drawRoundRect(
+                color = cyan.copy(alpha = 0.8f),
+                topLeft = objTopLeft,
+                size = Size(objW, objH),
+                cornerRadius = CornerRadius(8f, 8f),
+                style = Stroke(width = 2.2f)
+            )
+
+            // Fixed Tablet / Device on a stand on the right (~38° elevation, 30-45 cm distance)
+            val camPos = Offset(size.width * 0.80f, size.height * 0.25f)
+            val standBaseY = tableY + plateRy + 4f
+            // Stand base & vertical arm holding the tablet FIXED
+            drawLine(
+                color = Color.White.copy(alpha = 0.45f),
+                start = Offset(camPos.x + 12f, standBaseY),
+                end = Offset(camPos.x + 4f, camPos.y + 10f),
+                strokeWidth = 4f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.55f),
+                start = Offset(camPos.x - 10f, standBaseY),
+                end = Offset(camPos.x + 26f, standBaseY),
+                strokeWidth = 4.5f,
+                cap = StrokeCap.Round
+            )
+            // Tilted tablet body (angled ~38° looking down toward the plate)
+            drawLine(
+                color = cyan,
+                start = Offset(camPos.x - 10f, camPos.y - 16f),
+                end = Offset(camPos.x + 10f, camPos.y + 16f),
+                strokeWidth = 7f,
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = Color.White, radius = 3.5f, center = camPos)
+
+            // Viewing frustum rays showing camera frames BOTH top/side of object AND A4 marker ring!
+            val upperTarget = Offset(plateCx - plateRx * 0.85f, tableY - objH * 1.05f)
+            val lowerTarget = Offset(plateCx + plateRx * 0.90f, tableY + plateRy * 0.85f)
+            drawLine(
+                color = cyan.copy(alpha = 0.42f),
+                start = camPos,
+                end = upperTarget,
+                strokeWidth = 2f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 6f))
+            )
+            drawLine(
+                color = cyan.copy(alpha = 0.42f),
+                start = camPos,
+                end = lowerTarget,
+                strokeWidth = 2f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 6f))
+            )
+            // Central optical axis (30°–45° angle)
+            drawLine(
+                color = amber,
+                start = camPos,
+                end = objCenter,
+                strokeWidth = 3f,
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 6f))
+            )
+            // Horizontal reference & 30°–45° elevation arc at object center
+            val arcR = size.width * 0.13f
+            drawLine(
+                color = amber.copy(alpha = 0.45f),
+                start = objCenter,
+                end = Offset(objCenter.x + arcR * 1.25f, objCenter.y),
+                strokeWidth = 2f
+            )
+            drawArc(
+                color = amber,
+                startAngle = -36f,
+                sweepAngle = 36f,
+                useCenter = false,
+                topLeft = Offset(objCenter.x - arcR, objCenter.y - arcR),
+                size = Size(arcR * 2f, arcR * 2f),
+                style = Stroke(width = 2.8f)
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        LevelLegendRow(
+            dotColor = cyan,
+            title = stringResource(R.string.tt_step_1_title),
+            desc = stringResource(R.string.tt_step_1_desc)
+        )
+        Spacer(Modifier.height(6.dp))
+        LevelLegendRow(
+            dotColor = emerald,
+            title = stringResource(R.string.tt_step_2_title),
+            desc = stringResource(R.string.tt_step_2_desc)
+        )
+        Spacer(Modifier.height(6.dp))
+        LevelLegendRow(
+            dotColor = amber,
+            title = stringResource(R.string.tt_step_3_title),
+            desc = stringResource(R.string.tt_step_3_desc)
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.tt_diagram_hint),
             style = MaterialTheme.typography.labelSmall,
             color = Scan3DColors.TextSecondary,
             textAlign = TextAlign.Center
@@ -211,11 +406,18 @@ fun OnboardingTutorialScreen(
         TutorialPage(R.string.tut_1_title, R.string.tut_1_desc, Icons.Default.ViewInAr, Scan3DColors.CyanPrimary),
         TutorialPage(R.string.tut_2_title, R.string.tut_2_desc, Icons.Default.Autorenew, Color(0xFF538DFF)),
         TutorialPage(
+            R.string.tut_tt_setup_title,
+            R.string.tut_tt_setup_desc,
+            Icons.Default.Autorenew,
+            Scan3DColors.EmeraldOk,
+            diagramType = TutorialDiagramType.TURNTABLE_SETUP
+        ),
+        TutorialPage(
             R.string.tut_ar_levels_title,
             R.string.tut_ar_levels_desc,
             Icons.Default.CameraAlt,
             Scan3DColors.CyanPrimary,
-            showArLevelsDiagram = true
+            diagramType = TutorialDiagramType.AR_THREE_LEVELS
         ),
         TutorialPage(R.string.tut_3_title, R.string.tut_3_desc, Icons.Default.Lightbulb, Color(0xFFFFCA28)),
         TutorialPage(R.string.tut_4_title, R.string.tut_4_desc, Icons.Default.Share, Scan3DColors.EmeraldOk)
@@ -276,11 +478,11 @@ fun OnboardingTutorialScreen(
                         )
                         .padding(
                             horizontal = 24.dp,
-                            vertical = if (page.showArLevelsDiagram) 22.dp else 36.dp
+                            vertical = if (page.diagramType != TutorialDiagramType.NONE) 20.dp else 36.dp
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (page.showArLevelsDiagram) {
+                    if (page.diagramType != TutorialDiagramType.NONE) {
                         Text(
                             text = stringResource(page.titleRes),
                             style = MaterialTheme.typography.titleLarge,
@@ -295,8 +497,12 @@ fun OnboardingTutorialScreen(
                             color = Scan3DColors.TextSecondary,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(14.dp))
-                        ArThreeLevelsDiagram()
+                        Spacer(Modifier.height(12.dp))
+                        when (page.diagramType) {
+                            TutorialDiagramType.TURNTABLE_SETUP -> TurntableSetupDiagram()
+                            TutorialDiagramType.AR_THREE_LEVELS -> ArThreeLevelsDiagram()
+                            TutorialDiagramType.NONE -> Unit
+                        }
                     } else {
                         Box(
                             modifier = Modifier

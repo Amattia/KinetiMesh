@@ -110,8 +110,8 @@ float computePatchZNCC(
 
     float meanR = sumR / count;
     float meanS = sumS / count;
-    // Reject gross brightness mismatch (e.g. dark object matching bright white background)
-    if (std::abs(meanR - meanS) > 45.0f) return -1.0f;
+    // Reject extreme black-vs-white mismatch while tolerating realistic room Auto-Exposure swings
+    if (std::abs(meanR - meanS) > 85.0f) return -1.0f;
 
     float num = 0.0f, denR = 0.0f, denS = 0.0f;
     for (int i = 0; i < count; ++i) {

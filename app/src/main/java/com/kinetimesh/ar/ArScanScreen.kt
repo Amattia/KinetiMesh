@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -84,6 +85,7 @@ fun ArScanScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    BackHandler(onBack = onBack)
 
     var telemetry by remember { mutableStateOf(ArUiTelemetry()) }
     var autoCapture by remember { mutableStateOf(true) }
@@ -157,6 +159,7 @@ fun ArScanScreen(
                     (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
                 }
                 GLSurfaceView(ctx).apply {
+                    keepScreenOn = true
                     preserveEGLContextOnPause = true
                     setEGLContextClientVersion(3)
                     setRenderer(
@@ -1055,7 +1058,13 @@ private class ArCameraGlRenderer(
         val curAnchor = targetAnchor
         if (curAnchor != null && curAnchor.trackingState == TrackingState.TRACKING) {
             val ap = curAnchor.pose.translation
-            objectCenter = floatArrayOf(ap[0], ap[1], ap[2])
+            val prevCenter = objectCenter
+            if (prevCenter != null) {
+                basePlaneY += (ap[1] - prevCenter[1])
+            }
+            val synced = floatArrayOf(ap[0], ap[1], ap[2])
+            objectCenter = synced
+            writer?.syncAnchorCenter(synced, basePlaneY)
         }
 
         // Helper to compute object center from current reticle aim (pushing front-face hit inward into object center!)
@@ -1122,7 +1131,8 @@ private class ArCameraGlRenderer(
                 objectRadius = estimatedRadius,
                 basePlaneY = basePlaneY,
                 hasValidBasePlane = hasDetectedPlane,
-                autoBounds = true
+                autoBounds = true,
+                objectAnchor = targetAnchor
             )
         }
 
@@ -1131,7 +1141,7 @@ private class ArCameraGlRenderer(
             val (newCenter, _) = computeAimedCenter()
             objectCenter = newCenter
             attachAnchorAt(newCenter)
-            writer?.updateObjectBounds(newCenter, estimatedRadius)
+            writer?.updateObjectBounds(newCenter, estimatedRadius, targetAnchor)
         }
 
         // Project locked 3D object center onto screen so user sees live framing target
@@ -1201,6 +1211,7 @@ private class ArCameraGlRenderer(
                     sector >= 0 &&
                     !dome.isSectorCaptured(sector) &&
                     sharpness >= 55.0 &&
+                    brightness >= 38.0 &&
                     (now - lastCaptureTimeMs > 450L)
 
                 if (manual || autoReady) {
@@ -1238,7 +1249,7 @@ private class ArCameraGlRenderer(
                                             objectCenter = blended
                                             attachAnchorAt(blended)
                                             estimatedRadius = (rDist * 0.44f).coerceIn(0.14f, 0.50f)
-                                            curWriter.updateObjectBounds(blended, estimatedRadius)
+                                            curWriter.updateObjectBounds(blended, estimatedRadius, targetAnchor)
                                         }
                                     }
                                 }
